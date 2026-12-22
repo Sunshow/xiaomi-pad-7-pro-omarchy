@@ -2,7 +2,7 @@
 
 小米平板 7 Pro（`muyu`）的 Linux 移植记录、内核补丁和触屏桌面配置。实测设备为国行 **8 GiB / 256 GB** 版本，运行 Arch Linux ARM、Omarchy 4.6.1 和 Hyprland。
 
-[内核与启动](docs/kernel.md) · [触屏与中文输入](docs/desktop.md) · [USB-C 排查](docs/usb.md) · [验证记录](docs/validation.md) · [上游与许可](NOTICE.md)
+[内核与启动](docs/kernel.md) · [触屏、中文输入与布局](docs/desktop.md) · [USB-C 排查](docs/usb.md) · [验证记录](docs/validation.md) · [上游与许可](NOTICE.md)
 
 > [!WARNING]
 > **实验性适配，仅提供源码。** 本项目没有通用刷机包。分区调整可能导致 Android 数据丢失，错误的内存表或启动镜像可能让设备无法启动。请保留独立备份和可用的恢复路径。不要回锁 Bootloader、改写 Slot A 或沿用其他设备的分区表。
@@ -16,6 +16,7 @@
 | 启动 | Slot B 进入 Omarchy。Linux 根文件系统使用独立的 128 GiB Btrfs 分区和 `@` 子卷 |
 | 显示与触控 | 3200 × 2136、120 Hz。顶栏、Dock、应用网格和窗口按钮可点，触控笔已枚举 |
 | 中文输入 | wvkbd 数字行、底边上滑、键盘上沿下滑、默认英文、独立中英切换键和 Fcitx5 拼音候选已实测 |
+| 工作区布局 | 已提供当前 workspace 数字点击切换和紧邻数字右侧的模式标签；布局命令、IPC 刷新与显示已验证，触控点按待单独复测 |
 | USB-C 键盘 | 插入 Aurora80 RGB 后切到主机模式，HID 键盘可打字。拔出后切回设备模式 |
 | USB 3.2 Gen 1 | 双 PHY 和 SuperSpeed 已启用。**尚未用外设实测 5 Gbps 链路** |
 | 网络 | Wi-Fi 重启后自动连接，SSH 已验证。新内核已恢复 ACM/NCM 绑定，接电脑端到端复测待做 |
@@ -24,7 +25,7 @@
 ## 从哪里开始
 
 - **想修复外接键盘**，先看 [USB 角色与速率](docs/usb.md)。旧内核把 DWC3 固定成设备模式。键盘本身使用 Full-Speed，能打字和 USB 3 协商是两项独立测试。
-- **已有 Omarchy 桌面**，可单独使用 [5 个触屏补丁](patches/omarchy) 或 [屏幕键盘与插件](desktop)。这部分无需改分区。
+- **已有 Omarchy 桌面**，可单独使用 [5 个触屏补丁](patches/omarchy) 或 [屏幕键盘、工作区布局与插件](desktop)。这部分无需改分区。
 - **开发内核**，先核对 [8 GiB 内存范围、内嵌 DTB 和构建顺序](docs/kernel.md)。[补丁检查器](scripts/check-patches.py) 在临时目录里试打补丁，不修改传入的源码。
 
 只需 Git 和 Python 3 即可试打全部桌面补丁，无需连接平板。

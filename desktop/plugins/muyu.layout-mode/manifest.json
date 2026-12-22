@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "muyu.layout-mode",
+  "name": "Workspace layout",
+  "version": "1.0.0",
+  "author": "muyu",
+  "description": "Show and cycle the current workspace layout",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "LayoutMode.qml"
+  },
+  "barWidget": {
+    "displayName": "Workspace layout",
+    "description": "Show and cycle the current workspace layout",
+    "category": "Compositor",
+    "allowMultiple": false,
+    "defaultSection": "left"
+  }
+}

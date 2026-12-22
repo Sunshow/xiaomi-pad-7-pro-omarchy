@@ -1,6 +1,6 @@
 # 让 Omarchy 适合触屏操作
 
-桌面基线是 Omarchy 4.6.1、Hyprland 0.57.2 和 Quickshell。三组功能可以独立评估。修改前先备份自己的用户配置和同版本的系统文件。
+桌面基线是 Omarchy 4.6.1、Hyprland 0.57.2 和 Quickshell。四组功能可以独立评估。修改前先备份自己的用户配置和同版本的系统文件。
 
 ## 触屏点击与拖动
 
@@ -64,5 +64,33 @@ done
 ```
 
 从屏幕底边向上滑显示键盘，从键盘上沿中央向下滑隐藏。键盘顶栏按钮使用当前用户的主目录。✕ 按钮会关闭当前焦点窗口。测试时请先保存工作。卸载时移除这两个组件的配置项，执行 `systemctl --user disable --now muyu-kbd-gesture.service`，再恢复原文件并重载桌面。
+
+## 工作区布局模式
+
+Omarchy 4.6.1 的默认 workspace 组件会在当前工作区显示布局符号，可用 `Super + L` 循环布局。这里提供一个本地克隆 `muyu.workspaces`（基于 4.6.1 的 `omarchy.workspaces`）：保留 workspace 数字，点击当前工作区数字循环布局，点击其他数字仍切换到那个工作区。另一个小插件 `muyu.layout-mode` 在当前工作区数字右侧紧挨着显示当前模式。两者通过 IPC 联动；如果只装其中一个，模式标签不会在 `Super + L`、菜单或点击切换时即时刷新。
+
+```bash
+for plugin in muyu.workspaces muyu.layout-mode; do
+    install -d "$HOME/.config/omarchy/plugins/$plugin"
+    install -m644 desktop/plugins/"$plugin"/* "$HOME/.config/omarchy/plugins/$plugin/"
+done
+```
+
+在 `~/.config/omarchy/shell.json` 的 `bar.layout.left` 中，把 `omarchy.workspaces` 替换为 `muyu.workspaces`，并在它后面加入 `muyu.layout-mode`；不要同时保留两个 workspaces 组件。需要加入的两个对象如下（若还安装了键盘和关闭窗口按钮，把它们也合并进 `left`，保留其他组件）：
+
+```json
+[
+  { "id": "muyu.workspaces" },
+  { "id": "muyu.layout-mode" }
+]
+```
+
+确认 JSON 有效后运行 `omarchy-restart-shell`。模式循环顺序是 Tiling（Hyprland 的 dwindle）、Floating、Scrolling；当前 Omarchy 4.6.1 / Hyprland 0.57.2 的布局切换没有 Master 模式。模式标签应放在 `bar.layout.left` 中紧邻 `muyu.workspaces` 的位置，不要放进右侧组。
+
+`muyu.workspaces` 派生自 Omarchy 4.6.1 的 `Workspaces.qml`，来源与许可见 [NOTICE](../NOTICE.md)。升级 Omarchy 后，如果上游 `Workspaces.qml` 有改动，需要重新对照并应用数字标签、当前工作区点击循环和 IPC 转发这三处本地修改；不要直接用默认组件覆盖。卸载时删除两个插件目录，从 `shell.json` 恢复 `omarchy.workspaces`、移除 `muyu.layout-mode`，然后重启 Shell。
+
+## 顶栏网络图标
+
+如果自定义了 `shell.json` 的 `bar.layout.right`，请保留默认的 `{ "id": "omarchy.network" }`。缺少它时，即使 Wi-Fi 已经连接，顶栏也不会显示 Wi-Fi/Ethernet 图标和弹窗。本机曾因右侧列表缺少该项出现这种情况，补回后恢复。
 
 [返回项目主页](../README.md)
