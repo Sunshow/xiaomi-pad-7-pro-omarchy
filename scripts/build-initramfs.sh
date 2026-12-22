@@ -58,7 +58,8 @@ mount -t devtmpfs devtmpfs /dev 2>/dev/null || true
 mkdir -p /dev/pts /dev/shm /tmp /run /mnt/newroot /sys/kernel/config /sys/kernel/debug /var/log /var/lib/misc
 mount -t devpts devpts /dev/pts 2>/dev/null || true
 mount -t tmpfs -o size=256M tmpfs /tmp
-mount -t tmpfs tmpfs /run
+# The mount moves into the real root. Only root may write its top level.
+mount -t tmpfs -o mode=0755 tmpfs /run
 mount -t configfs none /sys/kernel/config 2>/dev/null || true
 mount -t debugfs none /sys/kernel/debug 2>/dev/null || true
 

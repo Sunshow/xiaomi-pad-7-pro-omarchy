@@ -81,6 +81,8 @@ BUILD
 
 [生产 initramfs](../scripts/build-initramfs.sh) 只在内置 UFS 控制器下查找名为 `linux` 的分区，挂载 Btrfs 的 `@` 子卷后切到 systemd。根文件系统还须提供对应的驱动固件、桌面、系统服务和独立配置的本地账号。[软件包清单](../configs/rootfs-packages.txt) 仅记录当时的选择，不能锁定滚动仓库版本。不要用通用 UEFI 启动包更新 Android 引导链。
 
+构建脚本以 `mode=0755` 挂载 `/run`。切换到真实根时会保留该挂载。旧镜像可在已安装的 Linux 系统中[用 systemd-tmpfiles 修复权限](update.md)，无需重刷。
+
 首次启动若 machine-id 为空且已建立 ACM，[一次性报告](../scripts/muyu-first-boot-report.sh) 会向连接的串口输出系统状态，请只连接可信主机。启动阶段另有 45 秒看门狗，找不到根分区时可能触发重启。此项目不提供通用 rootfs、解锁或刷写脚本。
 
 [返回项目主页](../README.md)
