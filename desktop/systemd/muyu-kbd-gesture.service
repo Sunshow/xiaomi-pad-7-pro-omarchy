@@ -1,0 +1,13 @@
+[Unit]
+Description=Bottom-edge gesture for the wvkbd on-screen keyboard
+PartOf=graphical-session.target
+After=graphical-session.target
+ConditionEnvironment=WAYLAND_DISPLAY
+
+[Service]
+ExecStart=/usr/bin/quickshell -c muyu-gesture
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

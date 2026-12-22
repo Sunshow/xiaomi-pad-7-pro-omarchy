@@ -1,0 +1,39 @@
+# 实机验证与复现范围
+
+2026-12-22，国行 Xiaomi Pad 7 Pro，型号 `24091RPADC`，SM8635，8 GiB RAM，256 GB 存储。以下结论来自这一台设备，不外推到其他内存版本。
+
+## 版本基线
+
+| 组件 | 版本或提交 |
+| --- | --- |
+| Linux | [v7.4-rc3](https://github.com/torvalds/linux/commit/aebb7274476403040d582c61478df8f4a7bf9cd3) |
+| 板级支持 | [yym108 2e57354e](https://github.com/yym108/xiaomi-pad-7-pro-mainline-linux/tree/2e57354ea7e8cea6b31e34abcd940772f67a0893/kernel) 的 33 个补丁与 slim 配置，再叠加本仓库的两个 DTS 补丁和配置 |
+| 桌面 | [Omarchy v4.6.1](https://github.com/omacom/omarchy/tree/9cf54d3968224fa84cb3e8e8c326b62a0f6f4a6c)，Arch Linux ARM，Hyprland 0.57.2 |
+| 屏幕键盘 | [wvkbd a7a1d7fd](https://github.com/jjsullivan5196/wvkbd/tree/a7a1d7fd0af0a0bb0bb5e193eb849078ad9095a6)，mobintl 横屏布局 |
+| 工具链 | Ubuntu 24.04 ARM64，GCC 13.3，静态 BusyBox，原始 arm64 Image |
+
+## 已完成的检查
+
+- **启动**。内核 #11 通过 Android v4 boot 镜像从 Slot B 启动，Btrfs 根挂载成功，Omarchy 桌面可用。运行设备树和构建输出SHA-256 一致，系统与用户失败单元列表为空。
+- **USB**。插入外接键盘后，xHCI 同时注册两条总线并报告 SuperSpeed 能力。Aurora80 RGB 以 Full-Speed 接入，通用 HID 驱动注册键盘，输入框打字正常。拔出后 DWC3 返回 device，ACM 和 NCM 恢复绑定。
+- **网络**。重启后 Wi-Fi 自动连接，DHCP 地址变化，通过 mDNS 找到设备并验证 SSH。旧内核接电脑的 USB 网络已测试，#11 尚未复测该链路。
+- **桌面**。在 4.6.1 上试过触摸顶栏、应用图标、窗口关闭、屏幕键盘、数字行和拼音候选。笔设备已枚举，尚未验证完整绘画功能。
+- **仓库复核**。8 个补丁在对应源码的临时副本上依次应用成功。重建的 initramfs 文件内容与实机构建树一致。使用 #11 的原始 Image 和 DTB 重新打包，与实机使用的未填充 boot.img 逐字节一致。公开版改用当前用户的主目录查找键盘工具，改动后的插件和整套构建指南尚未在第二台设备上验证。
+
+## 校验值
+
+SHA-256 用于比较相同输入的产物。内核构建时间、编译器、固件、工作路径和配置都会影响二进制结果。请勿将此表当作其他设备的刷写依据。
+
+| 文件 | SHA-256 |
+| --- | --- |
+| 仅含上游 33 个补丁的 DTS | `6b034ed224ce649db0d1521ad3a2765991917b3cb5a795d7bf76299c08317604` |
+| 再应用本仓库 2 个补丁的 DTS | `3773efc3a19b8ea9cc15be22b0aeb569610afa6c47322e05d8dee3834a1ca8e4` |
+| 实机 DTB | `66357910795f5b142fe307973620b1255ec213249c2a5c42b32c845c1de6d466` |
+| 实机 Image | `6dfe762033e2ccacd2885ceb7b2604d420bf991814d63a0d829826e58cc26935` |
+| 实机 boot.img，63,516,672 字节 | `9d7de444787f2233217674dc45993dd33414e89d74e507cecf5f5bff3feaf35d` |
+
+## 未完成的验证
+
+优先测试 USB 3 存储或电脑的实际协商速率、正反插、带键盘冷启动再换接电脑、外接供电与休眠唤醒。启动时 PMIC GLINK 出现过创建 USB 设备依赖链接失败的提示，当前角色切换通过，电源管理影响尚未排除。另有音频编解码器探测阶段的 GPIO 警告，旧内核同样出现。
+
+[返回项目主页](../README.md) · [USB-C 检查步骤](usb.md)

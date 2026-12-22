@@ -1,0 +1,33 @@
+diff --git a/layout.mobintl.h b/layout.mobintl.h
+index d42c19f..81a2c14 100644
+--- a/layout.mobintl.h
++++ b/layout.mobintl.h
+@@ -1102,6 +1102,20 @@ static struct key keys_index[] = {
+ };
+ 
+ static struct key keys_landscape[] = {
++  {"1", "!", 1.0, Code, KEY_1},
++  {"2", "@", 1.0, Code, KEY_2},
++  {"3", "#", 1.0, Code, KEY_3},
++  {"4", "$", 1.0, Code, KEY_4},
++  {"5", "%", 1.0, Code, KEY_5},
++  {"6", "^", 1.0, Code, KEY_6},
++  {"7", "&", 1.0, Code, KEY_7},
++  {"8", "*", 1.0, Code, KEY_8},
++  {"9", "(", 1.0, Code, KEY_9, &layouts[ComposeBracket]},
++  {"0", ")", 1.0, Code, KEY_0, &layouts[ComposeBracket]},
++  {"-", "_", 1.0, Code, KEY_MINUS, &layouts[ComposeMath]},
++  {"=", "+", 1.0, Code, KEY_EQUAL},
++  {"", "", 0.0, EndRow},
++
+   {"Esc", "Esc", 1.0, Code, KEY_ESC, .scheme = 1},
+   {"", "", 0.5, Pad, .scheme = 1},
+   {"q", "Q", 1.0, Code, KEY_Q, &layouts[Emoji]},
+@@ -1152,6 +1166,7 @@ static struct key keys_landscape[] = {
+   {"⌨͕", "⌨͔", 1.0, NextLayer, .scheme = 1},
+   {"Cmp", "Cmp", 1.0, Compose, .scheme = 1},
+   {"Ctr", "Ctr", 1.0, Mod, Ctrl, .scheme = 1},
++  {"中/英", "中/英", 1.0, Code, KEY_LEFTSHIFT, .scheme = 1},
+   {",", "'", 1.0, Code, KEY_COMMA, &layouts[ComposeMath]},
+   {"", "Tab", 5.0, Code, KEY_SPACE},
+   {".", "?", 1.0, Code, KEY_DOT, &layouts[ComposePunctuation]},

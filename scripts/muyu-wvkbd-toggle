@@ -1,0 +1,82 @@
+#!/bin/bash
+set -euo pipefail
+
+# Toggle the wvkbd on-screen keyboard. First press starts it; later presses
+# send SIGRTMIN, which wvkbd uses to show/hide itself without losing its state.
+# The keyboard runs on the top layer so the bottom-edge gesture overlay stays
+# above it; the state file is watched by the gesture Quickshell service.
+BIN="${WVKBD_BIN:-$HOME/.local/bin/wvkbd-mobintl}"
+NAME="$(basename "$BIN")"
+HEIGHT="${WVKBD_HEIGHT:-360}"
+STATE="$HOME/.local/state/muyu-wvkbd-visible"
+
+if [[ ! -x "$BIN" ]]; then
+  echo "missing wvkbd binary: $BIN" >&2
+  exit 1
+fi
+
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+if [[ -z "${WAYLAND_DISPLAY:-}" ]]; then
+  for socket in "$XDG_RUNTIME_DIR"/wayland-*; do
+    if [[ -S "$socket" ]]; then
+      export WAYLAND_DISPLAY="$(basename "$socket")"
+      break
+    fi
+  done
+fi
+if [[ -z "${WAYLAND_DISPLAY:-}" ]]; then
+  echo "no Wayland display found" >&2
+  exit 1
+fi
+
+mkdir -p "$HOME/.local/state"
+
+write_state() {
+  printf '%s\n%s\n%s\n' "$1" "$HEIGHT" "$(date +%s%N)" > "$STATE"
+}
+
+is_visible() {
+  if [[ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
+    local sig
+    sig="$(ls -d "$XDG_RUNTIME_DIR"/hypr/*/ 2>/dev/null | head -1)"
+    if [[ -n "$sig" ]]; then
+      export HYPRLAND_INSTANCE_SIGNATURE="$(basename "$sig")"
+    fi
+  fi
+  if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] && command -v hyprctl >/dev/null 2>&1; then
+    hyprctl layers 2>/dev/null | grep -q 'namespace: wvkbd'
+    return
+  fi
+  [[ "$(head -n1 "$STATE" 2>/dev/null || true)" == "1" ]]
+}
+
+wait_for_visibility() {
+  local want="$1"
+  local i
+  for ((i = 0; i < 40; i++)); do
+    if is_visible; then
+      [[ "$want" == "1" ]] && return 0
+    else
+      [[ "$want" == "0" ]] && return 0
+    fi
+    sleep 0.02
+  done
+  return 0
+}
+
+if pgrep -x "$NAME" >/dev/null 2>&1; then
+  if is_visible; then
+    pkill -RTMIN -x "$NAME"
+    wait_for_visibility 0
+    write_state 0
+  else
+    pkill -RTMIN -x "$NAME"
+    wait_for_visibility 1
+    write_state 1
+  fi
+else
+  nohup "$BIN" --wayland-layer top -L "$HEIGHT" --fn "Sans 20" \
+    > "$HOME/.local/state/muyu-wvkbd.log" 2>&1 &
+  wait_for_visibility 1
+  write_state 1
+fi

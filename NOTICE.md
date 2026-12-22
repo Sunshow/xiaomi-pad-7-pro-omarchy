@@ -1,0 +1,14 @@
+# 来源与许可
+
+Sunshow 编写的独立工具、文档和原创配置按 [MIT](LICENSE) 发布。各上游贡献者保留其著作权。下列第三方内容和派生部分适用相应上游许可。
+
+| 内容 | 来源与适用许可 |
+| --- | --- |
+| [Linux DTS 补丁](patches/linux) | [yym108 的设备树补丁集](https://github.com/yym108/xiaomi-pad-7-pro-mainline-linux/tree/2e57354ea7e8cea6b31e34abcd940772f67a0893/kernel/patches) 中 `sm8635-xiaomi-muyu.dts` 标有 `SPDX-License-Identifier: BSD-3-Clause`。保留 [BSD 3-Clause](LICENSES/BSD-3-Clause.txt) |
+| [initramfs 构建](scripts/build-initramfs.sh) | 参考并沿用 [上游 BusyBox、USB gadget 和 DHCP 初始化](https://github.com/yym108/xiaomi-pad-7-pro-mainline-linux/blob/2e57354ea7e8cea6b31e34abcd940772f67a0893/kernel/build_initramfs.sh) 的部分实现。此脚本沿用 [GPL v2](LICENSES/muyu-GPL-2.0.txt)，修改包括内置 UFS 根分区定位、双角色和首次启动报告 |
+| [桌面补丁](patches/omarchy) 与 [软件包清单](configs/rootfs-packages.txt) | [Omarchy v4.6.1](https://github.com/omacom/omarchy/tree/9cf54d3968224fa84cb3e8e8c326b62a0f6f4a6c)，David Heinemeier Hansson，[MIT](LICENSES/Omarchy-MIT.txt)。AppGrid 移植自 4.6.2rc1，参见 [#22193](https://github.com/omacom/omarchy/pull/22193)。顶栏和 Dock 的相关讨论见 [#20623](https://github.com/omacom/omarchy/pull/20623)、[#22201](https://github.com/omacom/omarchy/pull/22201) |
+| [wvkbd 布局补丁](patches/wvkbd) | [wvkbd 源码与作者信息](https://github.com/jjsullivan5196/wvkbd/tree/a7a1d7fd0af0a0bb0bb5e193eb849078ad9095a6)。布局修改随 [GPL v3](LICENSES/wvkbd-GPL-3.0.txt) 提供。Sunshow 于 2026-12-22 添加横屏数字行和中英切换键 |
+
+其他参考包括 [zeroHYH/muyu-mainline](https://github.com/zeroHYH/muyu-mainline) 的启动研究、[yzddmr6/onepluspad-2pro-mainline](https://github.com/yzddmr6/onepluspad-2pro-mainline) 的项目组织和 [Jia264519395/archlinux-muyu](https://github.com/Jia264519395/archlinux-muyu) 的设备包设计。
+
+内核、BusyBox、厂商固件及系统镜像均未随仓库分发。自行分发构建产物前需分别核对源代码、固件和二进制的许可及相应义务。

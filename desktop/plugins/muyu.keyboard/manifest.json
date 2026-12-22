@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "muyu.keyboard",
+  "name": "On-screen keyboard",
+  "version": "1.0.0",
+  "author": "muyu",
+  "description": "Toggle the wvkbd on-screen keyboard",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Keyboard.qml"
+  },
+  "barWidget": {
+    "displayName": "On-screen keyboard",
+    "description": "Toggle the wvkbd on-screen keyboard",
+    "category": "Input",
+    "allowMultiple": false,
+    "defaultSection": "left"
+  }
+}

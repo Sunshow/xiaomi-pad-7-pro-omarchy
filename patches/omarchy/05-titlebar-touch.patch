@@ -1,0 +1,29 @@
+--- a/default/hypr/workspace-modes.lua
++++ b/default/hypr/workspace-modes.lua
+@@ -28,7 +28,7 @@
+ local LAST_WORKSPACE = 2147483647
+ local TITLEBARS = "/usr/lib/omarchy-hyprland-titlebars/titlebars.so"
+ local TITLEBAR_TAG = "omarchy-titlebar"
+-local TITLEBAR_HEIGHT = 30
++local TITLEBAR_HEIGHT = 36
+ local CASCADE_STEP = 36
+ local CASCADE_SLOTS = 4
+ local IN_PLACE_INSET = 10
+@@ -525,7 +525,7 @@
+         bar_part_of_window = true,
+         bar_precedence_over_border = true,
+         bar_padding = 10,
+-        bar_button_padding = 8,
++        bar_button_padding = 12,
+         button_rounding = 0,
+         icon_on_hover = false,
+         on_double_click = "hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = \"maximized\", action = \"toggle\", " .. window .. " })'",
+@@ -561,7 +561,7 @@
+     hl.plugin.hyprbars.add_button({
+       bg_color = "rgba(00000000)",
+       fg_color = colors.foreground,
+-      size = 20,
++      size = 28,
+       icon = button.icon,
+       shape = button.shape,
+       action = button.action,

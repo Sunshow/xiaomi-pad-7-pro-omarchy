@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "muyu.window-close",
+  "name": "Close Window",
+  "version": "1.0.0",
+  "author": "muyu",
+  "description": "Touch-friendly close button for the focused window",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "WindowClose.qml"
+  },
+  "barWidget": {
+    "displayName": "Close Window",
+    "description": "Touch-friendly close button for the focused window",
+    "category": "Compositor",
+    "allowMultiple": false,
+    "defaultSection": "left"
+  }
+}

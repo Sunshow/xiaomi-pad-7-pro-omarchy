@@ -1,0 +1,103 @@
+--- a/shell/plugins/bar/Bar.qml
++++ b/shell/plugins/bar/Bar.qml
+@@ -1447,6 +1447,12 @@
+ 
+   function isPendingRemoval(key) {
+     return !!barRemoval && barRemoval.key === key
++  }
++
++  // Touchscreens synthesize mouse events for MouseArea; keep those for taps
++  // and ignore them for whole-bar movement and widget reordering/removal.
++  function isTouchMouseEvent(mouse) {
++    return !!mouse && (mouse.source === Qt.MouseEventSynthesizedByQt || mouse.source === Qt.MouseEventSynthesizedBySystem)
+   }
+ 
+   function moduleTargetClickable(target) {
+@@ -2801,6 +2807,7 @@
+ 
+     property bool dragging: false
+     property bool suppressClick: false
++    property bool touchPress: false
+     property real pressedX: 0
+     property real pressedY: 0
+     readonly property real dragThreshold: Style.space(4)
+@@ -2820,6 +2827,7 @@
+     onPressed: function(mouse) {
+       dragging = false
+       suppressClick = false
++      touchPress = root.isTouchMouseEvent(mouse)
+       pressedX = mouse.x
+       pressedY = mouse.y
+     }
+@@ -2827,12 +2835,12 @@
+     onPressAndHold: function(mouse) {
+       // A widget above us propagates its composed press-and-hold down here without
+       // ever handing over the grab, so we'd get no release or cancel to end the move.
+-      if (!gestureArea.pressed) return
++      if (!gestureArea.pressed || touchPress) return
+       startDrag(mouse.x, mouse.y)
+     }
+ 
+     onPositionChanged: function(mouse) {
+-      if (!(mouse.buttons & Qt.LeftButton)) return
++      if (touchPress || root.isTouchMouseEvent(mouse) || !(mouse.buttons & Qt.LeftButton)) return
+ 
+       if (!dragging) {
+         var distance = Math.abs(mouse.x - pressedX) + Math.abs(mouse.y - pressedY)
+@@ -2846,6 +2854,7 @@
+     }
+ 
+     onReleased: function(mouse) {
++      touchPress = false
+       if (!dragging) return
+       dragging = false
+       suppressClick = true
+@@ -2856,6 +2865,7 @@
+     onCanceled: {
+       dragging = false
+       suppressClick = false
++      touchPress = false
+       root.clearBarMove()
+     }
+ 
+@@ -3393,6 +3403,7 @@
+ 
+       property bool dragging: false
+       property bool suppressClick: false
++      property bool touchPress: false
+       // This area sits over the slot's widget and takes its press, so the
+       // widget never sees itself held; it's told, for its press feedback.
+       property var heldTarget: null
+@@ -3423,6 +3434,7 @@
+         }
+         dragging = false
+         suppressClick = false
++        touchPress = root.isTouchMouseEvent(mouse)
+         pressedX = mouse.x
+         pressedY = mouse.y
+         hold(root.moduleClickTargetAt(slot, mouse.x, mouse.y), mouse.button)
+@@ -3437,7 +3449,7 @@
+       }
+ 
+       onPositionChanged: function(mouse) {
+-        if (!canReorder || !(mouse.buttons & Qt.LeftButton)) return
++        if (!canReorder || touchPress || root.isTouchMouseEvent(mouse) || !(mouse.buttons & Qt.LeftButton)) return
+ 
+         var distance = Math.abs(mouse.x - pressedX) + Math.abs(mouse.y - pressedY)
+         if (distance >= dragThreshold) {
+@@ -3466,6 +3478,7 @@
+ 
+       onReleased: function(mouse) {
+         var wasDragging = dragging
++        touchPress = false
+         hold(null)
+ 
+         dragging = false
+@@ -3484,6 +3497,7 @@
+       onCanceled: {
+         dragging = false
+         suppressClick = false
++        touchPress = false
+         hold(null)
+         root.clearBarDrag()
+       }

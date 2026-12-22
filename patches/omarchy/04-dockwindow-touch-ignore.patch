@@ -1,0 +1,32 @@
+--- a/shell/plugins/dock/DockWindow.qml
++++ b/shell/plugins/dock/DockWindow.qml
+@@ -15,6 +15,13 @@
+ // back to a workspace that shows it.
+ PanelWindow {
+   id: window
++
++  // Touchscreens synthesize mouse events for MouseArea; keep those for taps
++  // and ignore them for moving the dock or reordering its icons.
++  function isTouchMouseEvent(event) {
++    return !!event && (event.source === Qt.MouseEventSynthesizedByQt || event.source === Qt.MouseEventSynthesizedBySystem)
++  }
++
+   visible: window.present
+   // Right-to-left languages read this window mirrored.
+   Binding { target: window.contentItem; property: "LayoutMirroring.enabled"; value: Commons.I18n.rightToLeft }
+@@ -604,6 +611,7 @@
+     // whole dock rather than a click. From then on the dock dims and an
+     // outline shows the edge it would land on.
+     mouse.onPositionChanged: function(event) {
++      if (window.isTouchMouseEvent(event)) return
+       if (!(appsSlot.mouse.pressedButtons & Qt.LeftButton)) return
+       if (!window.movingDock) {
+         if (Math.hypot(event.x - appsSlot.pressPoint.x, event.y - appsSlot.pressPoint.y) < Style.space(12)) return
+@@ -735,6 +743,7 @@
+     }
+ 
+     mouse.onPositionChanged: function(event) {
++      if (window.isTouchMouseEvent(event)) return
+       if (!(appSlot.mouse.pressedButtons & Qt.LeftButton)) return
+       var point = appSlot.bodyPoint(event)
+       var delta = window.vertical ? point.y - appSlot.pressPoint.y : point.x - appSlot.pressPoint.x
