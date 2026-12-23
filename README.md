@@ -2,18 +2,19 @@
 
 小米平板 7 Pro（`muyu`）的 Linux 移植记录、内核补丁和触屏桌面配置。实测设备为国行 **8 GiB / 256 GB** 版本，运行 Arch Linux ARM、Omarchy 4.6.1 和 Hyprland。
 
-[内核与启动](docs/kernel.md) · [触屏、中文输入与布局](docs/desktop.md) · [USB-C 排查](docs/usb.md) · [验证记录](docs/validation.md) · [上游与许可](NOTICE.md)
+[内核与启动](docs/kernel.md) · [UniXNU 临时开机菜单](dualboot/uefi/) · [触屏、中文输入与布局](docs/desktop.md) · [USB-C 排查](docs/usb.md) · [验证记录](docs/validation.md) · [上游与许可](NOTICE.md)
 
 > [!WARNING]
 > **实验性适配，仅提供源码。** 本项目没有通用刷机包。分区调整可能导致 Android 数据丢失，错误的内存表或启动镜像可能让设备无法启动。请保留独立备份和可用的恢复路径。不要回锁 Bootloader、改写 Slot A 或沿用其他设备的分区表。
 
 ## 真机进展
 
-下表记录 2026-12-22 在一台 `24091RPADC` 上的结果。补丁以 [yym108 的主线移植](https://github.com/yym108/xiaomi-pad-7-pro-mainline-linux) 为基础。
+下表记录 2026-12-22 至 12-23 在一台 `24091RPADC` 上的结果。补丁以 [yym108 的主线移植](https://github.com/yym108/xiaomi-pad-7-pro-mainline-linux) 为基础。
 
 | 部分 | 验证结果 |
 | --- | --- |
 | 启动 | Slot B 进入 Omarchy。Linux 根文件系统使用独立的 128 GiB Btrfs 分区和 `@` 子卷 |
+| 临时开机菜单 | [UniXNU RAM / 04](dualboot/uefi/) 经 Fastboot 临时载入。实测 15 秒后进入 Omarchy，也可用实体键返回 Fastboot。HyperOS 入口锁定，普通开机仍直接进 Omarchy |
 | 系统更新 | [修复 `/run` 权限](docs/update.md)后，重启实测可正常取消更新，防休眠启停通过。完整升级未验证 |
 | 显示与触控 | 3200 × 2136、120 Hz。顶栏、Dock、应用网格和窗口按钮可点，触控笔已枚举 |
 | 中文输入 | wvkbd 数字行、底边上滑、键盘上沿下滑、默认英文、独立中英切换键和 Fcitx5 拼音候选已实测 |

@@ -1,0 +1,36 @@
+version = 1
+
+[boot]
+default = "omarchy"
+timeout = 15
+fallback_timeout = 15
+rotate = 0
+
+[ui]
+title = "Xiaomi Pad 7 Pro"
+console = "graphics"
+
+[[entry]]
+id = "omarchy"
+title = "Omarchy"
+type = "linux"
+path = "/EFI/muyu/Image"
+dtb = "/EFI/muyu/muyu.dtb"
+
+[[entry]]
+id = "reset"
+title = "Restart"
+type = "action"
+action = "reset"
+
+[[entry]]
+id = "shutdown"
+title = "Power off"
+type = "action"
+action = "shutdown"
+
+[[entry]]
+id = "fastboot"
+title = "Restart to Fastboot"
+type = "action"
+action = "fastboot"

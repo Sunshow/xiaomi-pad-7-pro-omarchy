@@ -1,0 +1,6 @@
+gAprioriGuid DxeCore PcdDxe ReportStatusCodeRouterRuntimeDxe StatusCodeHandlerRuntimeDxe
+ArmCpuDxe RuntimeDxe SecurityStubDxe WatchdogTimer VariableRuntimeDxe EmbeddedMonotonicCounter
+ResetSystemRuntimeDxe RealTimeClock MetronomeDxe HiiDatabase ArmGicDxe ArmTimerDxe DevicePathDxe
+DiskIoDxe PartitionDxe Fat EnglishDxe BdsDxe SimpleTextInOutSerial PrintDxe ConPlatformDxe
+ConSplitterDxe GraphicsConsoleDxe SimpleFbDxe UsbBusDxe UsbKbDxe UniXNU UniXNUDxe
+UniXNURamDiskDxe ShengKeyInputDxe SmbiosDxe

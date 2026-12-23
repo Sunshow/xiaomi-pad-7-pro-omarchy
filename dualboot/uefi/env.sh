@@ -1,0 +1,11 @@
+cd /project
+export WORKSPACE=/project
+export PACKAGES_PATH=/project:/project/Platforms/Xiaomi:/project/Common/Mu:/project/Common/Mu_OEM_Sample:/project/Mu_Basecore:/project/Silicon/Qualcomm:/project/Silicon/Silicium:/project/Silicium-ACPI:/project/Silicium-ACPI/Platforms/Xiaomi:/project/Silicium-ACPI/Silicon/Qualcomm
+export EDK_TOOLS_PATH=$WORKSPACE/Mu_Basecore/BaseTools
+export PYTHON_COMMAND=python3
+export BASE_TOOLS_PATH=$EDK_TOOLS_PATH
+export CLANG_BIN=/usr/bin/
+export PATH=$EDK_TOOLS_PATH/BinWrappers/PosixLike:$EDK_TOOLS_PATH/Source/C/bin:$PATH
+export PYTHONPATH=$EDK_TOOLS_PATH/Source/Python
+export LC_ALL=C.UTF-8
+export PYTHONDONTWRITEBYTECODE=1
