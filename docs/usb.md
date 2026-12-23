@@ -40,6 +40,8 @@ ip -brief address show usb0
 
 UDC 在主机模式下可能不存在。`maximum_speed` 是能力上限，`current_speed` 才表示当前协商。未连接时可显示 `UNKNOWN`。链路速率和文件读写吞吐量应分别记录。
 
+本机 #11 经 Hub 转接时协商为 480 Mbps。向同一台电脑传输数据的 SSH 样本中，USB NCM 为 6.20–22.33 MB/s，Wi-Fi 为 36.02–51.53 MB/s。结果只适用于这次转接环境，5 Gbps 仍需用支持 USB 3 的设备和线材直连验证。
+
 普通启动时 initramfs 配置 ACM/NCM 和 DHCP。若一开机就处于 host 且没有 usb0，init 会在内存中创建本次启动的 udev 规则和 systemd-networkd 配置，等设备模式出现再绑定。此路径需要 systemd-networkd，尚待带键盘冷启动验证。
 
 [返回项目主页](../README.md) · [真机验证记录](validation.md)
