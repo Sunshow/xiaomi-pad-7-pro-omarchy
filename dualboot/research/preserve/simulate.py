@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import struct
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -61,8 +62,11 @@ def trial(base, label, result, *, fdt=0xB2000000, rd=0xB4000000, size=SIZE,
         if not rejected:
             new_fdt, new_rd = (fdt, rd) if result == "control" else (TREE, DISK)
             ops += [f"pmemsave {new_fdt:#x} {len(blob)} saved.tree",
-                    f"pmemsave {new_rd:#x} {size} saved.ramdisk",
-                    f"pmemsave {FAT + base_offset:#x} 16 report"]
+                    f"pmemsave {new_rd:#x} {size} saved.ramdisk"]
+            if m19:
+                ops.append(f"pmemsave {FAT:#x} {len(fat)} copied.fat")
+            else:
+                ops.append(f"pmemsave {FAT + base_offset:#x} 16 report")
         with subprocess.Popen(cmdline, cwd=wd, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as vm:
             try:
                 time.sleep(1.6)
@@ -79,8 +83,11 @@ def trial(base, label, result, *, fdt=0xB2000000, rd=0xB4000000, size=SIZE,
         else:
             check(pc == FD and x0 == new_fdt, (label, hex(pc), hex(x0)))
             check(box == struct.pack("<8sQQ", b"UNXNRDK1", FAT, 0x3cd0000), "mailbox")
-            report = (wd / "report").read_bytes()
-            check(report == b"MUYU05__YY--BB" + bytes([3, size//M]), report)
+            if m19:
+                check((wd / "copied.fat").read_bytes() == fat, "FAT changed")
+            else:
+                report = (wd / "report").read_bytes()
+                check(report == b"MUYU05__YY--BB" + bytes([3, size//M]), report)
             saved_tree = (wd / "saved.tree").read_bytes()
             saved_disk = (wd / "saved.ramdisk").read_bytes()
             if result == "control":
@@ -88,19 +95,36 @@ def trial(base, label, result, *, fdt=0xB2000000, rd=0xB4000000, size=SIZE,
             else:
                 check(saved_tree == tree(DISK, size, reserve, cmd, tag), "DTB or initrd pointers")
                 check(saved_disk == disk, "ramdisk or bootconfig changed")
+                if m19 and fdt == BOX and rd == FD:
+                    # Only export the checked synthetic pair for the separate
+                    # generic EFI simulation. Never emit an Android image.
+                    with Path("synthetic.dtb").open("xb") as f:
+                        f.write(saved_tree)
+                    with Path("synthetic.initrd").open("xb") as f:
+                        f.write(saved_disk)
         print("PASS", label, result, hex(pc), hex(x0))
 
 
 if __name__ == "__main__":
-    # RAM / 05 control, with the FD's first instruction replaced by a local loop.
-    source = Path("../reference.img").read_bytes()
-    check(hashlib.sha256(source).hexdigest() ==
-          "a95bf2dcd01ec0462ea6a797147b226b3ee16cb54ecae59c60594f286d05de00", "reference")
+    check(sys.argv[1:] in ([], ["--m19"]), "usage: simulate.py [--m19]")
+    m19 = bool(sys.argv[1:])
+    # Halt before the first instruction of either board-specific FD.
+    source = Path("../ram04-m19.img" if m19 else "../reference.img").read_bytes()
+    expected = ("d7b3cb8957e23e244901bacbb190987e769e91e1770c59eba82a32775f7d4948" if m19 else
+                "a95bf2dcd01ec0462ea6a797147b226b3ee16cb54ecae59c60594f286d05de00")
+    check(hashlib.sha256(source).hexdigest() == expected, "reference")
+    if m19:
+        check(hashlib.sha256(Path("fixture.bin").read_bytes()).hexdigest() ==
+              "3da52d7c08a4a4c6cede06f9138f36d6b0d28dde86dc26f8edeeca86cde36623", "fixture")
     stub = 25280
     payload = source[4096:]
     fat = payload[stub+3*M:stub+3*M+0x3cd0000]
-    check(fat.count(MARKER) == 1, "report offset")
-    base_offset = fat.index(MARKER)
+    if m19:
+        check(hashlib.sha256(fat).hexdigest() ==
+              "bf8d6c22bfcf226ad08ae28402770c17f426e839469428ffe25ce874126a02b9", "M19 FAT")
+    else:
+        check(fat.count(MARKER) == 1, "report offset")
+        base_offset = fat.index(MARKER)
     with tempfile.TemporaryDirectory(dir="/tmp") as path:
         base = Path(path)
         (base / "fixture.bin").write_bytes(Path("fixture.bin").read_bytes())

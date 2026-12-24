@@ -16,7 +16,7 @@ CHECKS = {"banner": (0x1734DAD, 52), "uts": (0x3C15F03, 52), "buildid": (0x1C6FC
 EFI = "/usr/share/qemu-efi-aarch64/QEMU_EFI.fd"
 
 
-def start_pc(trace, expected):
+def start_pc(trace, expected, offset=START):
     # QEMU can print one converted word or a group of raw instruction bytes.
     words = {}
     for address, data in re.findall(rb"0x([0-9a-f]{16}):\s+(?:OBJD-T: )?([0-9a-f]{8,64})\b", trace):
@@ -24,7 +24,7 @@ def start_pc(trace, expected):
             for j in range(0, len(data), 8):
                 words[int(address, 16) + j//2] = int(data[j:j+8], 16)
     for pc in words:
-        if (pc - START) % 0x200000:
+        if (pc - offset) % 0x200000:
             continue
         locations = range(pc, pc + 16, 4)
         if all(key in words for key in locations):

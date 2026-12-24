@@ -1,6 +1,8 @@
 # RAM / 05 从 EFI 进入 Linux 的诊断
 
-**实机结论**　#M8 最后显示 9，随后出现小米标志，进入生产 #11。菜单已把控制权交给 Linux，当前不能用菜单替换 boot_b。#M9 和 #M11 实测均回到原系统。#M13 的录像证实了内核 panic，最后黄色标记 A7。详见[实机记录](../../../docs/dualboot.md)。**#M15 仅在虚拟机验证。**
+**进展**　#M18-C 在平板上两次经菜单进入 Omarchy，#M19 保留缓存处理并移除早期诊断后仍能进入桌面。后续 [#M20 至 #M27](../../../docs/dualboot.md) 分别研究内存、内核加载和启动参数。生产镜像仍为 #11。
+
+**早期实机结论**　#M8 最后显示 9，随后出现小米标志，进入生产 #11。菜单已把控制权交给 Linux，当前不能用菜单替换 boot_b。#M9 和 #M11 实测均回到原系统。#M13 的录像证实了内核 panic，最后黄色标记 A7。详见[实机记录](../../../docs/dualboot.md)。后续 #M15 至 #M18 也未能直接进入桌面。
 
 #M8 和 #M9 各自从 #11 的独立构建副本生成，保留 RAM / 05 的 15 秒倒计时、两行橙色错误提示、按键返回 Fastboot 和锁定的 HyperOS。两版均未启用 Android，也未合入[内存保护实验](../../research/preserve/)。原菜单、DTB 和压缩 initramfs 未改。不要按画面上的 RAM / 05 或内核发行号区分内核。返回桌面后以[当前会话的三项证据](../identify.py)为准。
 
@@ -113,7 +115,7 @@ python3 -Bu panel_console.py
 | [#M12](overlay_m12.py) | 从 #M11 单独分支，替换根切换辅助程序 | 仅在虚拟机测试，未带入后续版本 |
 | [#M13](overlay_m13.py) | 从 #M11 增加 ITS、SMP 标记和左上角大字，恢复生产内存盘 | 平板最后显示 A7，随后出现 CPU0 的 SVE 同步异常及 panic |
 | [#M14](overlay_m14.py) | 在四个时间点读取 kernfs_next_descendant_post 开头 16 字节并比较 | 仅虚拟机。正常样本通过，有意改变首条指令的虚拟样本检测到差异 |
-| [#M15](overlay_m15.py) | 增加物理起点、四条读数与 arm64 异常指令回读。若采样不匹配就停止诊断启动 | 正常、采样差异和异常三种虚拟机情形都已验证。[实机测试](../../../docs/validation.md)尚未进行 |
+| [#M15](overlay_m15.py) | 增加物理起点、四条读数与 arm64 异常指令回读。若采样不匹配就停止诊断启动 | 正常、采样差异和异常三种虚拟机情形都已验证。实机最后显示 T0，随后在 `__register_sysctl_table` 发生未定义指令异常 |
 
 ### 如何读屏
 
@@ -121,6 +123,20 @@ python3 -Bu panel_console.py
 - T0 在 setup_arch 之后，T1 在 A7 之后，T2、T3 分别在 vfs_caches_init 前后。X 后的数字表示同一采样阶段有差异。mismatch 自最低位起，每位表示一个 32 位字。预期值依次为 `d503233f a9be7bfd 910003fd a90153f3`。
 - 若显示 X，保留 `base=` 和 `words=`。若显示异常，保留 ESR、Code、pc、lr 和调用栈。Code 行括号内是 arm64 用安全读取接口从异常 PC 位置取到的字。只能证明从数据侧读到了什么。若采样一致仍发生异常，还需核查采样与取指的时间差、指令缓存及实际映射。
 - 只有早期内核态未处理异常且 PC 落在内核正文范围内才增加 Code 行。原来的异常处理和 panic 仍然有效。引导显示只用于本地诊断，未改变生产设备的调试设置。
+
+### 离线核对 #M15 屏幕读数
+
+[read_m15.py](read_m15.py) 只读取本地文件。用 Python 3.9 以上版本和固定的 #M15 原始 Image。将同一次启动中能看清的完整采样行、ESR、Code、pc 和 lr 按时间顺序转录到 UTF-8 文件。可保留时间戳。若没有采样行，保留屏幕中的构建号。它不能读取录像，也不能验证文字的来源。不要补全看不清的数字。先从原帧复核报错行。
+
+```bash
+python3 -IB read_m15.py Image capture.txt
+python3 -IB read_m15.py Image result-trap/qemu-earlycon.txt --qemu
+python3 -IB -m unittest discover -s . -p 'test_read_m15.py'
+```
+
+- 默认按本次 muyu 的静态 DXE 堆核对采样里给出的 Image 起点。虚拟机记录显式使用 `--qemu`，沿用下文 3 GiB virt 的地址范围。区间和对齐检查只能筛查异常读数。输出的物理地址由 `base + Image 偏移` 推算，未直接读取物理内存。
+- `words` 从函数第一条指令开始。Linux arm64 的 `Code` 列出异常位置**之前**的四条指令和括号中的当前指令。当 pc 为 `+0x0` 时，只有括号内的字与采样首字对应。pc 为 `+0x10` 时，括号外的四个字才正好对应采样区。问号代表无法读取，不纳入比较。
+- 比较仅针对 `kernfs_next_descendant_post`。若 Code 前四个字完整匹配函数中另一个偏移，程序提示复核，保留原始 pc。不要把错行、模糊画面、虚拟机预设的异常或不完整的阶段序列当作实机根因。T3 只证明越过本次观察点。
 
 ### 复建方法
 
@@ -196,3 +212,164 @@ sha256sum ram05-m15.img
 ```
 
 [对照测试](compare_handoff.py)在临时虚拟磁盘内存放合成样本，不输出修改过的 Android 启动镜像。sample 改动首条指令，验证 X0 能在 A1 前中止。trap 保留前四条，改动第五条，验证 T2、ESR、Code、pc 和 lr。a710、el1、el2 应观察到 /init。unchanged 保留原设备树，预期在虚拟机内存布局不一致处报错。除 unchanged 外，测试还将屏幕和 printk 与 QEMU 虚拟、物理地址读数及构建标识相互核对。所有 QEMU 测试都使用通用固件，无法代替小米实机测试。
+
+## #M16、#M17 和 #M18 的读屏方法
+
+从菜单倒计时开始拍摄，保留屏幕顶部两行黄色字和下方英文，直至画面切换。应用菜单、两行错误提示、15 秒倒计时和按键回 Fastboot 的操作不变。进入桌面后按[三项识别](../identify.py)核对新会话。
+
+- [#M16](overlay_m16.py)检查 sysctl、kernfs 两段各 24 B。D 后是首次发现差异的阶段，mask 记录不一致的字。W5 表示前六次局部采样通过。实机随后在观察范围外的 sysctl_is_alias 中出错。
+- [#M17](overlay_m17.py)检查 Image 偏移 `[0x3f8000, 0x408000)`。每块 64 B，先记录第一次差异的实际字和滚动校验值，再统计总块数和末块偏移。第一行 S、T 是 EFI 源和重定位后目标，第二行 `+起点..末块起点 N数量`。小字 sum 和四行十六进制只属于首块。N 的单位是块。D0 表示在源副本就已发现差异。实机见 D0 和 N0009。
+- [#M18](overlay_m18.py)在 S、T 前增加 R、C。数字是十进制异常块数。小字 `M18 R`、`M18 C` 记录两次读到的 Image 地址、计数、首尾和首块校验值。不要把 S 当成入口最初收到的镜像地址。设备树和内存盘的引用不参与这两次取样。
+
+| #M18 的记录 | 最早的观察结果和下一步 |
+|---|---|
+| R 非零 | 入口完成原参数检查，尚未复制 FAT 时已有差异。先核对原始装载位置、上游内存使用和入口自身的访问。不能仅凭 R 定责 |
+| R 为零，C 非零 | 将范围缩到开始复制至目的区域清理缓存和屏障之后。复核源和目的区读数、写入及内存可见性 |
+| R、C 都为零，D0 | FAT 复制完时的抽查与基准一致，Linux EFI stub 的源检查已不同。尚不能区分其间的固件、磁盘读取和 PE 装载 |
+| D1–D9 | 比对下表的相邻取样点。记录原始小字，特别是 R、C 与 D 的首块校验值是否相同 |
+| L0、L1 | `missing shim report` 表示入口记录缺失或字段不符。`incomplete record` 指 Linux 交接记录不完整。两个 L 码要结合小字区分 |
+| W5–W9 | 只证明相应阶段的窗口通过，不能排除其他位置、时间点或被遮罩的运行时修改。R 或 C 有差异但之后读数正常时仍须保留完整记录 |
+
+| 阶段 | #M17 和 #M18 采样点 |
+|---|---|
+| 0、1 | Linux EFI stub 调用内核重定位函数之前、成功返回后 |
+| 2、3 | 已退出 EFI 启动服务、MMU 关闭后的原生入口 |
+| 4、5 | start_kernel 开头、setup_arch 返回后。阶段 5 才依次报告前面的记录 |
+| 6、7 | 解析启动参数前、调度器初始化前。#M16 无参数解析前的检查，其 6 对应这里的 7 |
+| 8、9 | vfs_caches_init 前后。#M16 对应 7、8 |
+
+[入口](m18-shim.inc)在已检查的 FAT 内固定偏移 0x26000 定位 Image。只写本镜像 .init.data 的两条 32 B 记录，偏移 0x1d58160、0x1d58180。[报告程序](m18-path.inc)检查记录，不按记录内的地址访问内存。R、C 与阶段 0–3 均逐字检查。阶段 4 起仅允许链接表中的 45 个 alternatives 和 5 个 jump label 字发生变化。[校验器](span_m17.py)重新解析运行时修改表及重定位，拒绝意外布局。没有对整个内核或内存进行完整性证明。
+
+## 在隔离容器中从 #M15 继续复建
+
+先按前文取得与固定输入一致的 #M15 编译树。把本目录的覆盖脚本、头文件、.inc 与 Python 工具放在 /input。每版保留匹配的 Image 和 System.map。两轮链接之间不要沿用前一版的校验表，PC 相对指令的操作数可能已变。以下命令在隔离的 ARM64 Linux 编译副本根目录中运行。每次选择一个新输出目录，禁止用于生产源树。
+
+```bash
+set -eu
+header=include/generated/compile.h
+KBUILD_BUILD_USER=$(awk -F'"' '$2 && $1 ~ /LINUX_COMPILE_BY/ {print $2}' "$header")
+KBUILD_BUILD_HOST=$(awk -F'"' '$2 && $1 ~ /LINUX_COMPILE_HOST/ {print $2}' "$header")
+test -n "$KBUILD_BUILD_USER" && test -n "$KBUILD_BUILD_HOST" || exit 1
+export KBUILD_BUILD_USER KBUILD_BUILD_HOST
+for n in 16 17 18; do
+    python3 -IB "/input/overlay_m$n.py"
+    make olddefconfig
+    out="/input/result-$n"
+    mkdir "$out"
+    if [ "$n" -gt 16 ]; then
+        mkdir "$out/first"
+        make -j6 ramfs-input=/input/stock.cpio.xz Image
+        cp arch/arm64/boot/Image System.map "$out/first/"
+        ref=arch/arm64/include/asm/m17-reference.inc
+        python3 -B /input/span_m17.py generate "$out/first" --version "m$n" >"$ref.new"
+        mv "$ref.new" "$ref"
+    fi
+    make -j6 ramfs-input=/input/stock.cpio.xz Image
+    cmp usr/initramfs_inc_data /input/stock.cpio.xz
+    cmp arch/arm64/boot/dts/qcom/sm8635-xiaomi-muyu.dtb /input/sm8635-xiaomi-muyu.dtb
+    cp arch/arm64/boot/Image System.map .config "$out/"
+    if [ "$n" -gt 16 ]; then
+        cmp "$out/first/System.map" "$out/System.map"
+        python3 -B /input/span_m17.py check "$out" --version "m$n"
+    fi
+    python3 -IB /input/verify_text.py "$out"
+    python3 -IB /input/verify_text.py "$out" --sysctl
+done
+```
+
+#M16 和 #M17 沿用原 RAM / 05 入口。#M18 另需一份[原始入口](../README.md)的独立构建目录，按原版链接步骤以 clang/LLD 18.1.3、锁定的 libfdt 和原 shim.ld 复建。确认原始 MuyuBoot.bin 符合 [shim_m18.py](shim_m18.py) 的摘要后，在该目录运行 `python3 -IB /input/shim_m18.py`，再按原步骤只重编入口。勿重新应用原版转换脚本。入口仍为 25,280 B，FD、FAT 位置不变。[打包程序](pack_m18.py)检查固件前的原入口、生产 Image、诊断 Image、符号表和逆替换结果。
+
+## 两段独立的 QEMU 对照
+
+沿用上文 #M15 的屏幕和两份 virt 树。每个版本用独立工作目录，放入本版 Image、System.map、原 RAM / 05 的 original.img、原 #11 的 production、通用菜单实验所需的 EFI 文件、marker.py、pack.py 和诊断 Python 工具。#M18 还需新编的 MuyuBoot.bin、[test_entry.py](../test_entry.py) 和可选的本地 base0.dtb。不要用 #M17 的 System.map 验证 #M18。
+
+```bash
+set -eu
+export QEMU_EFI=/usr/share/qemu-efi-aarch64/QEMU_EFI.fd
+python3 -B pack_m18.py
+python3 -Bu test_entry.py --m18
+mv muyu-menu-ram.img ram05-m18.img
+for mode in raw copy loader absent a710 el1 el2 unchanged; do
+    timeout -k 4 82 python3 -Bu compare_handoff.py m18 "$mode" "result-$mode"
+done
+sha256sum ram05-m18.img
+```
+
+第一段执行真实入口，在固件首条指令处停止。包括 base0 在内的 16 组通过。正常和故障两组检查完整 FD、FAT 并导出 path-clean.bin、path-alias.bin。第二段从通用 EFI 启动，复用这两组记录。[虚拟机对照](guest_m17.py)在临时 FAT 中模拟异常，未生成可刷的故障版镜像。
+
+| 模式 | 已验证结果 |
+|---|---|
+| raw | 使用故障入口实测的 R、C，显示 R0001 C0001 D0 |
+| copy | 合成正常 R 和异常 C，显示 R0000 C0001 D0 |
+| loader | 使用正常 R、C，在虚拟盘改变两字，显示 R0000 C0000 D0 |
+| absent | 两条记录均为空，显示 L0 |
+| a710、el1、el2 | W5 至 W9，运行到尝试启动 /init |
+| unchanged | 保留平板设备树，在虚拟内存映射边界按预期停止 |
+
+三组 D0 分别检验同一处 +0x400180 的首块、原始字、日志和放大字符。没有在设备上制造这些故障。两段模拟未包含原厂引导程序和真实缓存时序。相关实测见[验证记录](../../../docs/validation.md)。
+
+## #M18-C 只改变复制前的缓存处理
+
+#M18 在平板上显示 R0000 C0010，D0 的 10 个异常块与 C 的范围和首块校验值相同。首次异常早于进入板级固件。详见[双系统进展](../../../docs/dualboot.md)。#M18-C 用于验证目标区缓存是否影响本次复制，保留 #M18 的所有检查。内核仍显示 `#M18`。区分两次实验需同时核对实际发送的镜像摘要。
+
+[入口修改](shim_m18c.py)只把入口 +0xf4 的 FAT 复制调用改到 +0x2460，先对 [0xc8000000, 0xcbcd0000) 执行逐行清理和失效，再跳回原复制循环。两端有 `dsb sy`。步长来自 CTR_EL0，超过 64 KiB 则停止，未使用原设备树提供的地址。原 FD 复制路径、所有旧代码位置和栈顶不变。新增代码占用原入口填充区 60 B。入口仍为 25,280 B，最大单个栈帧 128 B，连续栈空间 0x3e24 B。不同于全局缓存操作，这里仅处理将被本次 FAT 覆盖的范围。
+
+在包含已验证 #M18 入口的独立副本运行 `python3 -IB /input/shim_m18c.py`。用相同工具链和链接步骤只重编入口。另建工作目录，按前文准备原版 ram05-m18.img、对应的 System.map、通用虚拟机输入、Python 工具和新的 MuyuBoot.bin。确保输出文件尚不存在。以下测试不需要设备。
+
+```bash
+set -eu
+export QEMU_EFI=/usr/share/qemu-efi-aarch64/QEMU_EFI.fd
+python3 -B pack_m18c.py
+python3 -Bu test_entry.py --m18c
+cmp path-clean.bin path-preload.bin
+mv muyu-menu-ram.img ram05-m18c.img
+for mode in a710 el1 el2 raw copy loader absent unchanged; do
+    timeout -k 4 82 python3 -Bu compare_handoff.py m18c "$mode" "result-c-$mode"
+done
+sha256sum ram05-m18c.img
+```
+
+[打包程序](pack_m18c.py)检查原件和入口的固定摘要，只接受调用点和新增例程内的改动，输出后逆向比较。与原 #M18 相比实测 57 个字节发生变化。17 组入口测试含 MAP 03、21 MiB 合成内存盘、已预填的目的内存和两侧 4 KiB 保护页。8 组后续虚拟启动重用实测的入口记录并检查 FAT 不变。QEMU 无法模拟小米引导程序遗留的缓存状态。上述实验只能验证执行路径、复制边界和诊断行为。[验证记录](../../../docs/validation.md)保留摘要和对照。
+
+### #M18-C 首轮实机结果
+
+实机发送镜像的 SHA-256 为 `984c1145bf45bef6ba8473e540d1fa08db0090dfddb2d32e4744aa8db6d2af9b`。屏幕显示 `C5 R0000 C0000 SBF540000 TBB600000`。新会话的内核日志显示两个 image 地址分别为 0xa83ac2c0、0xc8026000，W5 至 W9 均通过，T0 至 T3 均为 mismatch=0，C9 后启动 /init。桌面系统运行 #M18。保留 15 秒菜单、原错误提示及按键操作。复测和移除诊断后的结果见下节。实机菜单尚未启动 Android。见[验证记录](../../../docs/validation.md)。
+
+## #M19 移除早期诊断
+
+本版使用 [RAM / 04](../../uefi/) 的原菜单和固件。右下角显示 RAM / 04，保留 15 秒倒计时、两行错误详情和按住音量下返回 Fastboot。无 FDT 读数、R/C 表、黄色大字或诊断控制台。保留 #11 的日志设置，仍可能出现正常的内核日志。HyperOS 未开放。
+
+1. 从 #11 生产源码、配置和构建输出建立隔离副本，目录为 `/tmp/<工作目录>/k19`。Ubuntu ARM64、GCC 和版本信息沿用 #11，`/input/stock.cpio.xz` 是与该构建匹配的压缩 initramfs。[overlay_m19.py](overlay_m19.py)核对 17 项输入，只增加 2 MiB 物理对齐、原生入口和独立版本。来自 Linux v6.1 的汇编保留 Red Hat 版权、作者和 GPL-2.0-only 声明。不要在宿主生产树执行。
+2. 另建空目录，放入原 RAM / 04 的 `ram04.img`、`MuyuBoot.S`、`UniXNU.efi`、`unixnu.toml`、`muyu.dtb`、生产 Image 改名的 `production`、新建的 #M19 Image、[pack.py](../../uefi/pack.py)、[verify_stub.py](../../uefi/verify_stub.py)、[shim_m18c.py](shim_m18c.py) 和本版测试脚本。入口使用相同的复制前缓存处理，末尾对齐到 25,280 B。[打包程序](pack_m19.py)校验 RAM / 04 内偏移 0x25800、逆向恢复原件、读取 FAT 三个文件。输出 `ram04-m19.img` 仅供临时测试。
+3. QEMU 使用 [virtual_panel.c](../phases/virtual_panel.c) 按[编译说明](../phases/README.md)重新嵌入 **RAM / 04** 的 UniXNU.efi。生成的 `panel.efi` 摘要 `63ef7cbbc81b5321cc02f66d031b76b197b6de1d847a60b3b0bec32d3612f68c`。放入 [marker.py](../marker.py)、[verify_handoff.py](../verify_handoff.py)、两份 virt 设备树和此虚拟屏幕。虚拟屏幕与通用树均不打入平板镜像。
+
+```bash
+# 独立 k19 目录内，overlay_m19.py 已置于 /input 下
+python3 -IB /input/overlay_m19.py
+header=include/generated/compile.h
+KBUILD_BUILD_USER=$(awk -F'"' '$2 && $1 ~ /LINUX_COMPILE_BY/ {print $2}' "$header")
+KBUILD_BUILD_HOST=$(awk -F'"' '$2 && $1 ~ /LINUX_COMPILE_HOST/ {print $2}' "$header")
+test -n "$KBUILD_BUILD_USER" && test -n "$KBUILD_BUILD_HOST" || exit 1
+export KBUILD_BUILD_USER KBUILD_BUILD_HOST
+make olddefconfig
+make -j6 ramfs-input=/input/stock.cpio.xz Image
+cmp usr/initramfs_inc_data /input/stock.cpio.xz
+```
+
+```bash
+# 在上述独立打包和测试目录内
+python3 -B shim_m19.py
+clang --target=aarch64-linux-gnu -c Entry19.S -o boot19.o
+llvm-objcopy -O binary --only-section=.text boot19.o MuyuBoot.bin
+python3 -B pack_m19.py
+ln -s ram04-m19.img muyu-menu-ram.img
+python3 -Bu verify_stub.py
+python3 -Bu entry_m19.py
+for mode in el1 el2 a710 original; do
+    timeout -k 5 78 python3 -Bu handoff_m19.py "$mode" "result-$mode"
+done
+```
+
+[入口测试](entry_m19.py)在复制前及固件第一条指令处分别停止，核对寄存器、信箱、完整复制结果和左右保护页。[交接测试](handoff_m19.py)从同一镜像提取内存盘，用通用 EFI 驱动虚拟屏幕，核对菜单、退出通知、原生入口、早期 MMU 状态、虚实地址和三项内核标识。前三组仅在虚拟磁盘里替换内嵌硬件树，均观察到执行 /init 的日志。原硬件树对照在通用机型上按预期停止于 paging_init。QEMU 无法证明实机缓存状态或模拟完整小米固件。见[验证记录](../../../docs/validation.md)。
+
+#M18-C 复测的所有诊断行与第一次相同。#M19 实机已从 RAM 菜单进入 Omarchy，版本、启动日志和 notes 摘要均匹配。其后进行的[合成数据保留测试](../../research/preserve/)只在虚拟机中使用上述测试材料，没有改变平板镜像。见[验证记录](../../../docs/validation.md)。

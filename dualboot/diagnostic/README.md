@@ -1,17 +1,28 @@
-# RAM / 05 启动参数诊断
+# 从 RAM / 05 到 #M27 的临时启动诊断
 
-适用于本项目已验证的 muyu 8 GiB 和 B 槽 #11。以 [RAM / 04](../uefi/) 的只读 FAT16 为基础，保留 15 秒后尝试进入 Omarchy、音量键选择、电源确认、按住音量下返回 Fastboot，以及原来的两行启动错误。**HyperOS 仍锁定**。没有新增 Android 载荷、UFS 驱动、选槽、分区写入或 PMIC 重启原因操作。
+适用于本项目已验证的 muyu 8 GiB 和 B 槽 #11。以 [RAM / 04](../uefi/) 的只读 FAT16 为基础，保留 15 秒后尝试进入 Omarchy、音量键选择、电源确认、按住音量下返回 Fastboot，以及原来的两行启动错误。**HyperOS 仍锁定**。只有 #M24 含用于加载后卸载的原厂 GKI。平板菜单不执行它，不切槽、不写分区或 PMIC 重启原因。
 
-> **实验版，请勿刷入启动分区。** 原 RAM / 05 读到 `MAP 03` 和 `CFG B`。#M6、#M7、#M8、#M9、#M11、#M13 回到桌面后均识别为原 #11。#M13 曾在初始化 sysfs 时崩溃。#M15 仅完成虚拟机验证。详见[双系统现状](../../docs/dualboot.md)。
+> **实验版，请勿刷入启动分区。** #M18-C 两次、#M19 至 #M26 各一次经临时菜单直接进入 Omarchy，#M27 仅完成离线验证。原版 RAM / 04、RAM / 05 和后续诊断版的二进制不同。生产启动镜像仍为 #11，HyperOS 选项锁定。见[双系统进展](../../docs/dualboot.md)。
+
+## 按问题选择代码
+
+| 范围 | 检查内容 |
+|---|---|
+| [原生入口与复制](native/) | #M8 至 #M19 的早期控制台、代码差异定位、复制前缓存处理和离线测试 |
+| [测量](staging/)与[原址保护](inplace/) | #M20、#M21 检查原厂树与内存盘能否在菜单加载前后保持完整 |
+| [归档](ramdisk/)、[压缩加载](packed/)与[试分配](preload/) | #M22 至 #M24 检查边界、解压 Linux 和加载后卸载原厂内核。平板没有从菜单执行 Android |
+| [模式字段](modes/)、[XBC 解析](xbc/)和[独立副本](shadow/) | #M25 至 #M27 区分槽位来源、启动模式及候选配置。副本不会用于启动 |
+| [虚拟机实验](../research/) | 仅在 QEMU 比较原厂内核的 EFI 和 ARM64 入口、两阶段读数与失败路径 |
 
 ## 选择测试
 
 - 只有仓库源码时，从根目录运行以下离线单元测试，覆盖构建号、启动日志、内核 notes 与重试计数。无第三方依赖。
-- 已有匹配的 #11 构建产物时，可以在隔离副本复建原 RAM / 05，再分别检查 [#M7 的 EFI 阶段](phases/) 和 [#M8 至 #M15 的内核诊断](native/)。
+- 已有匹配的 #11 构建产物时，可以在隔离副本复建原 RAM / 05，再分别检查 [#M7 的 EFI 阶段](phases/) 和 [#M8 至 #M19 的内核诊断](native/)。
 - 入口和虚拟屏幕测试依赖具体内存布局、工具链和输入摘要。仓库没有附带这些二进制文件。不要放宽校验来适配其他构建。
 
 ```bash
 python3 -B -m unittest -v dualboot.diagnostic.test_identify dualboot.research.test_slot_state
+python3 -B -m unittest discover -v -s dualboot/diagnostic/native -p test_read_m15.py
 ```
 
 ## 原 RAM / 05 的现场读数
@@ -77,7 +88,7 @@ shasum -a 256 "$tempdir/check.img"
 
 [verify_handoff.py](verify_handoff.py)在 ARM64 Linux 隔离环境中使用 QEMU 8.2.2、通用 QEMU_EFI.fd 和两个只读虚拟盘。另建一个仅有 UniXNU.efi 的 EFI 盘，数据盘直接截取输入镜像的 FAT。准备上文所用的 pack.py、UniXNU.efi、marker.py、verify_handoff.py，原 RAM / 05 复制为 reference.img，含 #M6 的副本复制为 muyu-menu-ram.img。在该目录执行 `python3 -Bu verify_handoff.py`。程序比对 start_kernel 的连续 4 条机器指令，以及虚拟内存中的三处标识。没有经过板级入口，诊断区保留 PENDING，串口报告问号属预期。
 
-[identify.py](identify.py)用于只读识别内核。它接收前一次 /proc/sys/kernel/random/boot_id 文件的 SHA-256，包含该文件末尾换行。仅在新会话、相同发行号、uname -v、同次启动唯一的 Linux version 日志及 /sys/kernel/notes 都匹配时返回 #11 或 #M6 至 #M15 的对应标识。缺证据或未换会话时拒绝判断。在 #M6 和 [#M7](phases/) 测试返回后均通过标准输入只读运行，识别为 #11。#M7 已在平板显示数字 5。未安装到平板。此实验不包含[内存保护原型](../research/preserve/)，仍禁止由菜单进入 Android。
+[identify.py](identify.py)用于只读识别内核。它接收前一次 /proc/sys/kernel/random/boot_id 文件的 SHA-256，包含该文件末尾换行。仅在新会话、相同发行号、uname -v、同次启动唯一的 Linux version 日志及 /sys/kernel/notes 都匹配时返回 #11 或 #M6 至 #M27 的对应标识。缺证据或未换会话时拒绝判断。在 #M6 和 [#M7](phases/) 测试返回后均通过标准输入只读运行，识别为 #11。#M7 已在平板显示数字 5。未安装到平板。此实验不包含[内存保护原型](../research/preserve/)，仍禁止由菜单进入 Android。
 
 ## 原生入口与早期控制台
 

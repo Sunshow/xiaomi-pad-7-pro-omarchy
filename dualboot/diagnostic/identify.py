@@ -1,4 +1,4 @@
-"""Read-only identification for RAM / 05 trials with #M6 through #M15 on muyu."""
+"""Read-only identification for RAM trials with #M6 through #M27 on muyu."""
 # SPDX-License-Identifier: MIT
 import hashlib
 import os
@@ -9,6 +9,30 @@ import sys
 
 RELEASE = "7.4.0-rc3-muyu-slim-00033-gb0bf31edffbe-dirty"
 VERSIONS = {
+    "#M27": ("467da6b235a893e564bf0cfcec6814b64d7d856f5a81f6fb14279a1eda19fe66",
+             "ec25a81e1a7b9f9cddd43ec3e34905b9830f73ff481b460c5763506bd1a4c005"),
+    "#M26": ("1bbb6b95698e89fa9ab9c06547d5dadafccf0ec942772d94e095dcfc4bc571c1",
+             "846dbe131654fcae61e581ab667554d1a35b6035199375895686fac7667aabe8"),
+    "#M25": ("ef84e460e1710db9c4fb87cac3ef887dea5cfeda08102a44b258b15d8b9e2fd0",
+             "5f15f0bfe9ed6c9a450c4699a15d2b1047a8e628a0f14c8109d0a6dad4ce99da"),
+    "#M24": ("4e79efb25280796276a44117a5f8b1aa853874f264f44fd64834b5ee29c03684",
+             "617240b737ece2a48bf993a8aff129e50ea42a8d88c9d9c4052c483473bf6a8d"),
+    "#M23": ("30d6a068c4ce7c83cfdeff49bcef473171bea7dcbc625b14502a07d10fae85be",
+             "83a818ada31c224602a8ab9a333673f3130a5936272a1ba23068d744ca47245a"),
+    "#M22": ("0034148aa70acf7e429222829ab7f8f9aff21672714659af1f40148146eae78d",
+             "65ac7fd84c5dcebe65fbdd0de74f4b10ef0dcd2e7e80c7178a375729ed4ee2e7"),
+    "#M21": ("49fd5b78f66313c8d04a6cbc37d963f9e8135dba90fb506c8682ea9aa2a118ef",
+             "3d1d2a78b12ed24bf9941828f233cc1589d1ed57cf499c4c9713fea5b5c3727d"),
+    "#M20": ("e01fb13a3d083a09ff347009ef3c565b580e8f35cf59262ddae0fd8dd3f6d3d0",
+             "ee243147087e90825c35e2c08a9d281eecf129d5c137b4c7fdca8d9cebf9efb0"),
+    "#M19": ("ce129284c40fe8f15a6be06bb780908c3781ef48044e4a99f90a959861b7e010",
+             "e661fd1fbe5db2e7ca974b0805eea2c677498d0169e3e68a56fa18a36b97aaae"),
+    "#M18": ("4e8ea50eca14d5c580d9986be96b86e2df76902e23ffe92c805eea17127cfffb",
+             "51c1d24f1ec0e0cd5a11992096a0e69b68b297bad2008ef9d23e482c3f27d9a1"),
+    "#M17": ("b9b53a02336e7bf44ac052b8e5bf809789f1b86ab3ebc6c4466bd8008b247a5f",
+             "00a75f3fdc72fffc6a78d2cd0750bcc73838d7336bf233b49d5584db46818805"),
+    "#M16": ("8846516935a65cc42c320c3dcf3acb0e8930e3080de7f4c244152be4e6abc970",
+             "9b62b633ca55f27333416da9aa4a487e590f3d6ed117aa4942011ae16c020117"),
     "#M15": ("2c65730115a288e7ae8948f206dbf82ee432f60b387502be3d03ec8b2f1e76d3",
              "fe683528423f15ca7dfdfe40bb42c55604f786df3dbeadc27c42d67a3599f12a"),
     "#M14": ("46016d3101b750a28a38bc7b3e58fd50ad30c2089095db80aadaa1336ace9ce6",
