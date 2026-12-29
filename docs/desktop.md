@@ -1,6 +1,6 @@
 # 让 Omarchy 适合触屏操作
 
-桌面基线是 Omarchy 4.6.1、Hyprland 0.57.2 和 Quickshell。四组功能可以独立评估。修改前先备份自己的用户配置和同版本的系统文件。
+桌面基线是 Omarchy 4.6.1 / 4.6.3、Hyprland 0.57.2 和 Quickshell。各组功能可以独立评估。修改前先备份自己的用户配置和同版本的系统文件。
 
 ## 触屏点击与拖动
 
@@ -24,7 +24,42 @@ done
 git -C work/omarchy diff --stat
 ```
 
-通过自己的 Omarchy 包构建流程部署这些改动。系统安装位置通常在 `/usr/share/omarchy/`。新版 AppGrid 可能已有同类修复，每次升级先比较再决定保留哪些补丁。回退时恢复同版本原文件，重新加载桌面。
+通过自己的 Omarchy 包构建流程部署这些改动，或使用下节的 Pacman 事务后钩子在升级后自动重打。系统安装位置通常在 `/usr/share/omarchy/`。Omarchy 4.6.3 已在上游合入 `02-appgrid-touch.patch`（`AppGrid.qml` 改用 `DragHandler` 与 `TapHandler`），但 `Bar.qml`、`DockWindow.qml` 与 `workspace-modes.lua` 仍需补丁。回退时恢复同版本原文件，重新加载桌面。
+
+## 升级后自动重打桌面与闲置补丁
+
+直接用 `omarchy-update` 或 `pacman -Syu` 升级 `omarchy`、`omarchy-settings` 后，`/usr/share/omarchy/` 与 `/usr/bin/omarchy-system-*` 会被新包还原。[结构化幂等脚本](../scripts/apply_patches.py)按代码锚点而非固定行号检查并修补 6 个目标（`Bar.qml`、`DockWindow.qml`、`workspace-modes.lua`、`omarchy-system-lock`、`omarchy-system-sleep-lock`、`idle/Service.qml`），配合 [Pacman 钩子](../configs/pacman.d/hooks/85-muyu-omarchy-patches.hook) 和[包装脚本](../scripts/muyu-omarchy-patch) 在每次包安装或升级后、官方 `90-omarchy-hyprland-reload-resume.hook` 重载前自动执行：
+
+- 修改前自动将当前包版本的原始文件备份到 `/var/lib/muyu-omarchy/backups/<包版本>/`；
+- 若未来版本上游已合入某项改动（如 4.6.3 的 `AppGrid.qml`），自动跳过；
+- 若上游重构导致锚点不匹配，保留上游原文件不动并打印告警，不写入半截文件，也不中断 `pacman` 事务；
+- 同时包含纯触屏未配置 PAM 锁屏时的 [300 秒闲置 DPMS 熄屏与休眠前免密放行](sleep.md#无密码锁屏时的闲置-dpms-熄屏)。
+
+无需连接平板即可在本地运行离线单元测试：
+
+```bash
+python3 scripts/test-omarchy-patches.py
+```
+
+在平板上安装脚本与钩子并立即应用、校验：
+
+```bash
+sudo install -D -m 0755 -o root -g root \
+  scripts/apply_patches.py \
+  /usr/local/lib/muyu-omarchy/apply_patches.py
+sudo install -D -m 0755 -o root -g root \
+  scripts/muyu-omarchy-patch \
+  /usr/local/sbin/muyu-omarchy-patch
+sudo install -D -m 0644 -o root -g root \
+  configs/pacman.d/hooks/85-muyu-omarchy-patches.hook \
+  /etc/pacman.d/hooks/85-muyu-omarchy-patches.hook
+sudo /usr/local/sbin/muyu-omarchy-patch
+/usr/bin/python3 -I /usr/local/lib/muyu-omarchy/apply_patches.py --check
+hyprctl reload
+omarchy-restart-shell
+```
+
+回退时可从 `/var/lib/muyu-omarchy/backups/` 下对应版本目录拷回原文件，删除 `/etc/pacman.d/hooks/85-muyu-omarchy-patches.hook`，再执行 `hyprctl reload` 与 `omarchy-restart-shell`。
 
 ## Wayland 屏幕键盘
 

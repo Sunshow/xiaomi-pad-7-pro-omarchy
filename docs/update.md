@@ -30,4 +30,8 @@ cmp configs/tmpfiles.d/muyu-run.conf "$rule" && sudo systemd-tmpfiles --create "
 
 [构建脚本](../scripts/build-initramfs.sh)已在挂载 `/run` 时指定 `mode=0755`。仅更新仓库不会改变已安装内核中的 initramfs。旧镜像可继续使用上面的开机规则，无需重新刷机。
 
+## 升级后保留触屏与闲置适配
+
+升级 `omarchy` 和 `omarchy-settings`（例如从 4.6.1 升至 4.6.3）会覆盖 `/usr/share/omarchy/` 与 `/usr/bin/omarchy-system-*` 中的本地改动。可安装 [Pacman 事务后钩子](../configs/pacman.d/hooks/85-muyu-omarchy-patches.hook)与[结构化幂等脚本](../scripts/apply_patches.py)，在每次升级事务结束时自动备份新版本原文件并重打顶栏、Dock、标题栏及免密闲置熄屏补丁，详见[桌面配置说明](desktop.md#升级后自动重打桌面与闲置补丁)与[休眠与熄屏](sleep.md)。
+
 [返回项目主页](../README.md) · [验证范围](validation.md)

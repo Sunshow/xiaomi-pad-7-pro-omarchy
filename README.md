@@ -1,8 +1,8 @@
 # Omarchy on Xiaomi Pad 7 Pro
 
-小米平板 7 Pro（`muyu`）的 Linux 移植记录、内核补丁和触屏桌面配置。实测设备为国行 **8 GiB / 256 GB** 版本，运行 Arch Linux ARM、Omarchy 4.6.1 和 Hyprland。
+小米平板 7 Pro（`muyu`）的 Linux 移植记录、内核补丁和触屏桌面配置。实测设备为国行 **8 GiB / 256 GB** 版本，运行 Arch Linux ARM、Omarchy 4.6.1 / 4.6.3 和 Hyprland。
 
-[内核与启动](docs/kernel.md) · [双系统与开机菜单](docs/dualboot.md) · [启动诊断源码](dualboot/diagnostic/) · [触屏、中文输入与布局](docs/desktop.md) · [USB-C 排查](docs/usb.md) · [验证记录](docs/validation.md) · [上游与许可](NOTICE.md)
+[内核与启动](docs/kernel.md) · [双系统与开机菜单](docs/dualboot.md) · [启动诊断源码](dualboot/diagnostic/) · [触屏、中文输入与布局](docs/desktop.md) · [休眠与熄屏](docs/sleep.md) · [USB-C 排查](docs/usb.md) · [验证记录](docs/validation.md) · [上游与许可](NOTICE.md)
 
 > [!WARNING]
 > **实验性适配，仅提供源码。** 本项目没有通用刷机包。分区调整可能导致 Android 数据丢失，错误的内存表或启动镜像可能让设备无法启动。请保留独立备份和可用的恢复路径。不要回锁 Bootloader、改写 Slot A 或沿用其他设备的分区表。
@@ -21,20 +21,21 @@
 | HyperOS | 原厂 A 槽 Android 15 和加密数据挂载已验证。KernelSU Next 在启动完成后恢复下次的 B，保留两槽成功位。保持 OTA 冻结 |
 | 常驻菜单 | [MUYU / 48](dualboot/native/) 在 B 槽，默认 Omarchy。已验证普通重启、拔线冷启动和 Android 往返。Android 启动期间断电或检查失败时可能仍进 A |
 | 早期启动实验 | [临时菜单](dualboot/diagnostic/) 直接启动 Linux 已验证。[#M45](dualboot/research/hyperos/) 直接交给 Android 时无法挂载加密数据，常驻版本改走原厂 A |
-| 系统更新 | [修复 `/run` 权限](docs/update.md)后，重启实测可正常取消更新，防休眠启停通过。完整升级未验证 |
-| 显示与触控 | 3200 × 2136、120 Hz。顶栏、Dock、应用网格和窗口按钮可点，触控笔已枚举 |
+| 系统更新 | [修复 `/run` 权限](docs/update.md)后可正常取消更新与启停防休眠；已实测 `omarchy` 4.6.1 → 4.6.3 升级，并通过 [Pacman 钩子](docs/desktop.md#升级后自动重打桌面与闲置补丁)自动重打桌面与闲置补丁 |
+| 显示与触控 | 3200 × 2136、120 Hz。顶栏、Dock、应用网格和窗口按钮可点，4.6.3 升级后自动恢复触控防抖，触控笔已枚举 |
+| 休眠与熄屏 | [udev 规则](docs/sleep.md)屏蔽 TSENS 热传感器（PDC 26–28）与 PCIe/MHI 误唤醒，挂起前后自动解绑/重绑蓝牙串口 `888000.serial`，免密闲置 300 秒切入 DPMS 熄屏。拔线长时深睡待复测 |
 | 中文输入 | wvkbd 数字行、底边上滑、键盘上沿下滑、默认英文、独立中英切换键和 Fcitx5 拼音候选已实测 |
 | 工作区布局 | 已提供当前 workspace 数字点击切换和紧邻数字右侧的模式标签；布局命令、IPC 刷新与显示已验证，触控点按待单独复测 |
 | USB-C 键盘 | 插入 Aurora80 RGB 后切到主机模式，HID 键盘可打字。拔出后切回设备模式 |
 | USB 3.2 Gen 1 | 双 PHY 和 SuperSpeed 已启用。**尚未用外设实测 5 Gbps 链路** |
 | 网络 | #M48 冷启动后 Wi-Fi 已连接，USB SSH 正常。#11 和 #M48 偶发 m3.bin 加载失败，原因待查 |
-| 仍需验证 | 切换中断后的恢复、常驻版 Fastboot 菜单项、音频、蓝牙外设、笔压、传感器、休眠唤醒、快充和长期稳定性 |
+| 仍需验证 | 切换中断后的恢复、常驻版 Fastboot 菜单项、音频、蓝牙外设、笔压、传感器、拔线长时深睡耗电、快充和长期稳定性 |
 
 ## 从哪里开始
 
 - **研究双系统**，先看[实机结论与限制](docs/dualboot.md)。[离线实验](dualboot/research/)包含不需要镜像的槽位模型、内核识别和读屏记录测试。使用原厂内核的实验另需自备输入。
 - **想修复外接键盘**，先看 [USB 角色与速率](docs/usb.md)。旧内核把 DWC3 固定成设备模式。键盘本身使用 Full-Speed，能打字和 USB 3 协商是两项独立测试。
-- **已有 Omarchy 桌面**，可单独使用 [5 个触屏补丁](patches/omarchy) 或 [屏幕键盘、工作区布局与插件](desktop)。这部分无需改分区。
+- **已有 Omarchy 桌面**，可单独使用 [5 个触屏补丁](patches/omarchy)、[升级防覆盖钩子](docs/desktop.md#升级后自动重打桌面与闲置补丁)、[休眠唤醒与熄屏规则](docs/sleep.md) 或 [屏幕键盘、工作区布局与插件](desktop)。这部分无需改分区。
 - **开发内核**，先核对 [8 GiB 内存范围、内嵌 DTB 和构建顺序](docs/kernel.md)。[补丁检查器](scripts/check-patches.py) 在临时目录里试打补丁，不修改传入的源码。
 
 只需 Git 和 Python 3 即可试打全部桌面补丁，无需连接平板。
@@ -44,6 +45,7 @@ git clone https://github.com/Sunshow/xiaomi-pad-7-pro-omarchy.git
 cd xiaomi-pad-7-pro-omarchy
 git clone --depth 1 --branch v4.6.1 https://github.com/omacom/omarchy.git work/omarchy
 python3 scripts/check-patches.py --omarchy work/omarchy
+python3 scripts/test-omarchy-patches.py
 ```
 
 ## 项目边界

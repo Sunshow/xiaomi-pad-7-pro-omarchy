@@ -1,0 +1,40 @@
+#!/bin/bash
+# Unbind WCN7850 Bluetooth UART (888000.serial) before suspend and rebind after
+# resume so qcom_geni_serial_suspend never hits an unhandled Level IRQ 171 storm.
+set -euo pipefail
+
+DRV="/sys/bus/platform/drivers/qcom_geni_serial"
+DEV="888000.serial"
+STATE="/run/muyu-bt-was-powered"
+
+case "${1:-}" in
+  pre)
+    rm -f "$STATE"
+    if /usr/bin/bluetoothctl show 2>/dev/null | grep -q "Powered: yes"; then
+      echo "yes" > "$STATE"
+      /usr/bin/bluetoothctl power off >/dev/null 2>&1 || true
+    fi
+    if [[ -e "$DRV/$DEV" ]]; then
+      echo "$DEV" > "$DRV/unbind" || true
+    fi
+    ;;
+  post)
+    if [[ ! -e "$DRV/$DEV" ]]; then
+      echo "$DEV" > "$DRV/bind" || true
+    fi
+    if [[ -f "$STATE" ]]; then
+      rm -f "$STATE"
+      for _ in $(seq 1 20); do
+        if /usr/bin/bluetoothctl show >/dev/null 2>&1; then
+          /usr/bin/bluetoothctl power on >/dev/null 2>&1 || true
+          break
+        fi
+        sleep 0.2
+      done
+    fi
+    ;;
+  *)
+    echo "Usage: $0 {pre|post}" >&2
+    exit 2
+    ;;
+esac

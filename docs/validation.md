@@ -8,7 +8,7 @@
 | --- | --- |
 | Linux | [v7.4-rc3](https://github.com/torvalds/linux/commit/aebb7274476403040d582c61478df8f4a7bf9cd3) |
 | 板级支持 | [yym108 2e57354e](https://github.com/yym108/xiaomi-pad-7-pro-mainline-linux/tree/2e57354ea7e8cea6b31e34abcd940772f67a0893/kernel) 的 33 个补丁与 slim 配置，再叠加本仓库的两个 DTS 补丁和配置 |
-| 桌面 | [Omarchy v4.6.1](https://github.com/omacom/omarchy/tree/9cf54d3968224fa84cb3e8e8c326b62a0f6f4a6c)，Arch Linux ARM，Hyprland 0.57.2 |
+| 桌面 | [Omarchy v4.6.1](https://github.com/omacom/omarchy/tree/9cf54d3968224fa84cb3e8e8c326b62a0f6f4a6c) 及包升级后的 4.6.3-1，Arch Linux ARM，Hyprland 0.57.2 |
 | 屏幕键盘 | [wvkbd a7a1d7fd](https://github.com/jjsullivan5196/wvkbd/tree/a7a1d7fd0af0a0bb0bb5e193eb849078ad9095a6)，mobintl 横屏布局 |
 | 工具链 | Ubuntu 24.04 ARM64，GCC 13.3，静态 BusyBox，原始 arm64 Image |
 
@@ -63,6 +63,13 @@
 4. 核对了六次不同的 Linux 会话。UFS、四份 GPT 和 13 份镜像的最终读数都与安装后参照一致。两次启动中 Wi-Fi 驱动读取 `m3.bin` 返回 `-2`，文件摘要与初始内存盘中一致。普通重启或拔线冷启动后恢复，根因未确定。
 
 未测试切换中途断电、常驻版本的 Fastboot 菜单项或在真机恢复 #11。拔线冷启动验证的是默认 Omarchy，未单独验证从 Android 关机后的冷启动。
+
+## 12 月 29 日的 Omarchy 4.6.3 防覆盖与休眠唤醒验证
+
+1. 实机将 `omarchy` 与 `omarchy-settings` 从 `4.6.1-1` 升至 `4.6.3-1` 后确认：上游 `4.6.3` 已合入 `AppGrid.qml` 触控修复，但 `Bar.qml`、`DockWindow.qml` 与 `workspace-modes.lua` 被还原为默认拖动阈值。部署[结构化幂等脚本](../scripts/apply_patches.py)、[包装脚本](../scripts/muyu-omarchy-patch)与 [Pacman 钩子](../configs/pacman.d/hooks/85-muyu-omarchy-patches.hook)后，6 个目标全部修补并生成 `/var/lib/muyu-omarchy/backups/` 版本备份；二次运行与 `--check` 返回 `changed=0 already_ok=6 warnings=0`，重载 Hyprland 与 `omarchy-shell` 后日志无新增 QML 错误。[离线单元测试](../scripts/test-omarchy-patches.py)验证了幂等性、版本备份和锚点不匹配时的原文件保护。
+2. 针对拔线 `deep` 休眠约 7 分半后自动唤醒的日志，对照 SM8635 `qcom,pdc-ranges` 与 `/proc/interrupts` 定位到 `c228000/c229000/c22a000.thermal-sensor`（PDC 26–28）降温触发唤醒，同时 `0000:00:00.0`、`mhi0` 和 `qcom-battmgr-bat` 默认开启了 `wakeup`。应用 [udev 唤醒规则](../configs/udev/rules.d/99-muyu-wakeup.rules)并触发后，实机核对上述节点 `power/wakeup` 均为 `disabled`，电源键、RTC、`gpio-keys` 和 USB 供电保持 `enabled`。
+3. 针对第二次挂起出现的 `888000.serial`（`qcom_geni_serial`）`irq 171: nobody cared` 导致 `hci0` 失效问题，启用 [`muyu-bt-sleep.service`](../configs/systemd/system/muyu-bt-sleep.service)，实机执行 `pre` 解绑与 `post` 重绑后控制器重新加载蓝牙固件并恢复在线。
+4. 针对未配置 PAM 密码锁屏时 300 秒闲置杀掉屏保退回亮屏桌面的问题，实机验证 `omarchy-system-lock` 将 DSI-1 `dpmsStatus` 从 `true` 切为 `false`，`omarchy-system-wake` 恢复为 `true`，`omarchy-system-sleep-lock` 返回 `0`，系统与用户级 `systemctl --failed` 均为 0。详见[休眠与熄屏](sleep.md)。拔线状态下的长时间深睡留置耗电仍待单独复测。
 
 ## 本次公开版离线测试
 

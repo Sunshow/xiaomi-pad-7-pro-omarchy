@@ -1,0 +1,11 @@
+# Xiaomi Pad 7 Pro (muyu) - prevent spurious wakes from PSCI deep suspend:
+# 1) Qualcomm TSENS thermal sensors (PDC pins 26-28) fire uplow IRQs as the SoC
+#    cools down 5-8 minutes after entering suspend, waking the whole tablet.
+SUBSYSTEM=="platform", KERNEL=="*.thermal-sensor", ATTR{power/wakeup}="disabled"
+
+# 2) PCIe Root Port PEWAKE# (GPIO 81 -> PDC) & MHI when Wi-Fi WoWLAN is disabled.
+SUBSYSTEM=="pci", KERNEL=="0000:00:00.0", ATTR{power/wakeup}="disabled"
+SUBSYSTEM=="mhi", KERNEL=="mhi0", ATTR{power/wakeup}="disabled"
+
+# 3) Battery percentage telemetry over pmic_glink (keep USB charger wakeup enabled).
+SUBSYSTEM=="power_supply", KERNEL=="qcom-battmgr-bat", ATTR{power/wakeup}="disabled"

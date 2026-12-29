@@ -1,0 +1,13 @@
+[Unit]
+Description=Unbind WCN7850 Bluetooth UART (888000.serial) across suspend
+Before=sleep.target
+StopWhenUnneeded=yes
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/muyu-bt-sleep pre
+ExecStop=/usr/local/sbin/muyu-bt-sleep post
+
+[Install]
+WantedBy=sleep.target
