@@ -7,26 +7,28 @@
 > [!WARNING]
 > **实验性适配，仅提供源码。** 本项目没有通用刷机包。分区调整可能导致 Android 数据丢失，错误的内存表或启动镜像可能让设备无法启动。请保留独立备份和可用的恢复路径。不要回锁 Bootloader、改写 Slot A 或沿用其他设备的分区表。
 
-**双系统进展**　电脑 Fastboot 已实测从 Omarchy 切到 HyperOS 再切回。普通开机仍直接启动 B 槽 Omarchy。12 月 24 日，临时菜单连续十次直接启动 Omarchy。**菜单尚未常驻，平板上的 HyperOS 选项仍锁定。**
+**2026-12-29 · [MUYU / 48](dualboot/native/) 已在测试机常驻。** 拔线关机后按电源可以看到菜单，等待 15 秒进入 Omarchy。手选 HyperOS 后设备会多重启一次。Android 完成启动后，正常重启可回到菜单。日常切换无需电脑。
+
+[使用方法与回程限制](docs/dualboot.md) · [无需平板的测试](dualboot/native/test.sh) · [实机证据](docs/validation.md)
 
 ## 真机进展
 
-下表记录 2026-12-22 至 12-24 在一台 `24091RPADC` 上的结果。补丁以 [yym108 的主线移植](https://github.com/yym108/xiaomi-pad-7-pro-mainline-linux) 为基础。
+下表记录 2026-12-22 至 12-29 在一台 `24091RPADC` 上的结果。补丁以 [yym108 的主线移植](https://github.com/yym108/xiaomi-pad-7-pro-mainline-linux) 为基础。
 
 | 部分 | 验证结果 |
 | --- | --- |
 | 启动 | Slot B 进入 Omarchy。Linux 根文件系统使用独立的 128 GiB Btrfs 分区和 `@` 子卷 |
-| HyperOS | A 槽 Android 15 已重新初始化到桌面。实测通过电脑 Fastboot 完成 B → A → B，保留原 Linux 分区 |
-| 临时开机菜单 | [原 RAM / 04](dualboot/uefi/) 实测 15 秒倒计时和按键回 Fastboot。[#M18-C](dualboot/diagnostic/native/) 两次、#M19 至 #M26 各一次直接进入 Omarchy，均核对了实际运行的内核 |
-| Android 启动研究 | #M24 在平板上加载后卸载了原厂内核，未执行它。[#M26](dualboot/diagnostic/xbc/) 读到 B 槽启动配置。[#M27](dualboot/diagnostic/shadow/) 仅通过离线测试 |
+| HyperOS | 原厂 A 槽 Android 15 和加密数据挂载已验证。KernelSU Next 在启动完成后恢复下次的 B，保留两槽成功位。保持 OTA 冻结 |
+| 常驻菜单 | [MUYU / 48](dualboot/native/) 在 B 槽，默认 Omarchy。已验证普通重启、拔线冷启动和 Android 往返。Android 启动期间断电或检查失败时可能仍进 A |
+| 早期启动实验 | [临时菜单](dualboot/diagnostic/) 直接启动 Linux 已验证。[#M45](dualboot/research/hyperos/) 直接交给 Android 时无法挂载加密数据，常驻版本改走原厂 A |
 | 系统更新 | [修复 `/run` 权限](docs/update.md)后，重启实测可正常取消更新，防休眠启停通过。完整升级未验证 |
 | 显示与触控 | 3200 × 2136、120 Hz。顶栏、Dock、应用网格和窗口按钮可点，触控笔已枚举 |
 | 中文输入 | wvkbd 数字行、底边上滑、键盘上沿下滑、默认英文、独立中英切换键和 Fcitx5 拼音候选已实测 |
 | 工作区布局 | 已提供当前 workspace 数字点击切换和紧邻数字右侧的模式标签；布局命令、IPC 刷新与显示已验证，触控点按待单独复测 |
 | USB-C 键盘 | 插入 Aurora80 RGB 后切到主机模式，HID 键盘可打字。拔出后切回设备模式 |
 | USB 3.2 Gen 1 | 双 PHY 和 SuperSpeed 已启用。**尚未用外设实测 5 Gbps 链路** |
-| 网络 | 内核 #11 上 Wi-Fi 和 USB NCM 的 SSH 连接均已验证。Wi-Fi 曾在启动时未能注册，后续已恢复，原因待查 |
-| 仍需验证 | 从菜单启动 HyperOS 及重启后返回菜单、音频、蓝牙外设、笔压、传感器、休眠唤醒、快充和长期稳定性 |
+| 网络 | #M48 冷启动后 Wi-Fi 已连接，USB SSH 正常。#11 和 #M48 偶发 m3.bin 加载失败，原因待查 |
+| 仍需验证 | 切换中断后的恢复、常驻版 Fastboot 菜单项、音频、蓝牙外设、笔压、传感器、休眠唤醒、快充和长期稳定性 |
 
 ## 从哪里开始
 
@@ -46,7 +48,7 @@ python3 scripts/check-patches.py --omarchy work/omarchy
 
 ## 项目边界
 
-Slot A 保留 HyperOS，Slot B 从主线内核和内嵌设备树启动。测试机调整了 `userdata`，首次恢复 Android 时清空了安卓用户数据。正常切换无需重复清除。无需电脑的开机选择和设备专用 pacman 仓库仍在研究。
+Slot A 保留 HyperOS，Slot B 从主线内核和内嵌设备树启动。测试机调整了 `userdata`，首次恢复 Android 时清空了安卓用户数据。正常切换无需重复清除。本机常驻菜单依赖配套的 Linux 和 Android 程序，公开版仅提供源码和离线测试，设备专用 pacman 仓库仍在规划。
 
 仓库只包含适配代码、配置、补丁和文档。固件需从自有设备合法取得。仓库不提供解锁工具、分区写入脚本、校准文件、预编译镜像或个人操作日志。
 

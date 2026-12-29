@@ -13,6 +13,11 @@ Sunshow 编写的独立工具、文档和原创配置按 [MIT](LICENSE) 发布�
 | [工作区插件](desktop/plugins/muyu.workspaces) 与 [布局模式插件](desktop/plugins/muyu.layout-mode) | [Omarchy v4.6.1 的 Workspaces.qml](https://github.com/omacom/omarchy/blob/9cf54d3968224fa84cb3e8e8c326b62a0f6f4a6c/shell/plugins/bar/widgets/Workspaces.qml)，David Heinemeier Hansson，[MIT](LICENSES/Omarchy-MIT.txt)。工作区插件为本地派生：保留数字标签、增加当前工作区点击循环和 IPC 转发；布局模式插件为新增。 |
 | [wvkbd 布局补丁](patches/wvkbd) | [wvkbd 源码与作者信息](https://github.com/jjsullivan5196/wvkbd/tree/a7a1d7fd0af0a0bb0bb5e193eb849078ad9095a6)。布局修改随 [GPL v3](LICENSES/wvkbd-GPL-3.0.txt) 提供。Sunshow 于 2026-12-22 添加横屏数字行和中英切换键 |
 
+## 常驻菜单与后续实验
+
+- [常驻菜单](dualboot/native/)的独立界面、测试与模拟器按 MIT 发布。[Main.c 补丁](dualboot/native/resident/main48.patch)作用于 RAM / 04 集成后的 UniXNU，沿用前述 BSD-2-Clause-Patent 许可。[内核入口改动](dualboot/native/resident/kernel48.py)和其他内核派生部分沿用 GPL-2.0-only。实验补丁按对应目标文件的许可使用。
+- [Android 第二阶段实验](dualboot/research/verified/)和[启动参数检查](dualboot/diagnostic/measurement/)依赖 [Android Verified Boot](https://android.googlesource.com/platform/external/avb/+/android-15.0.0_r1/) 和 AOSP 各组件的本地副本。原厂内核、模块、厂商程序、分区表与私有配置未随仓库分发。[回程模板](dualboot/native/resident/boot-completed.sh.in)面向 [KernelSU Next](https://github.com/KernelSU-Next/KernelSU-Next)，仓库不附带其管理器或内核模块。
+
 ## 离线实验的外部输入
 
 - [内核诊断](dualboot/diagnostic/)使用已核对的 Linux 构建副本，启动配置解析另用内核的 `lib/bootconfig.c`。涉及 Linux 的修改沿用 [GPL-2.0-only](LICENSES/muyu-GPL-2.0.txt)。本仓库不分发原厂 GKI、厂商文件、生成的 EFI 应用或虚拟磁盘。

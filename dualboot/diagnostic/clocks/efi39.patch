@@ -1,0 +1,514 @@
+--- a/dual/menu.py
++++ b/dual/menu.py
+@@ -19,7 +19,7 @@
+
+
+ if (not Path("/.dockerenv").exists() or Path.cwd().name != "dual" or
+-    not Path.cwd().parent.name.startswith("bundle-m38.") or Path("/tmp") not in Path.cwd().parents
++    not Path.cwd().parent.name.startswith("bundle-m39.") or Path("/tmp") not in Path.cwd().parents
+     or Path("project").resolve() != Path.cwd()/"project"):
+     raise SystemExit("isolated build directory required")
+ lib = Path("project/UniXNUPkg/Library/UniXNULib")
+@@ -46,7 +46,7 @@
+     pen.ellipse((55, 53, 105, 103), outline=DARK, width=5)
+     pen.arc((45, 68, 115, 88), 175, 365, DARK, width=4)
+     draw("存储读取测试", (158, 53), 38, INK, True)
+-    draw("加载原厂驱动，测试后自动重启", (159, 105), 24, col if active else SUB)
++    draw("核对时钟和存储，结束后自动重启", (159, 105), 24, col if active else SUB)
+     draw("实验", (939, 78), 23, col if active else SUB, anchor="rm")
+     pen.line([(970, 64), (984, 78), (970, 92)], col if active else EDGE, width=4)
+     save("GkiFocus" if active else "GkiCard")
+@@ -57,16 +57,16 @@
+ draw("正在检查启动条件…", (0, 37), 26, "#a7cdff")
+ save("GkiStart")
+ ''' + art[art.index("for title, shutdown"):]
+-art = change(art, "RAM   /   04", "RAM   /   38")
++art = change(art, "RAM   /   04", "RAM   /   39")
+ art = change(art, "启动失败，请用音量键选择重启", "启动失败，请重新选择")
+-Path("art38.py").write_text(art)
+-subprocess.run([sys.executable,"-IB","art38.py"],check=True)
++Path("art39.py").write_text(art)
++subprocess.run([sys.executable,"-IB","art39.py"],check=True)
+ (lib/"MuyuArt.h").write_bytes(Path("MuyuArt.h").read_bytes())
+ # Never take options from TOML. Only a confirmed fifth selection sets the
+ # private flag on the one boot copy. Both entries use the same verified app.
+-Path("ram38.toml").write_text(cfg+'''
++Path("ram39.toml").write_text(cfg+'''
+ [[entry]]
+-id = "storage38"
++id = "storage39"
+ title = "UFS read test"
+ type = "linux"
+ path = "/EFI/muyu/Image"
+@@ -77,11 +77,11 @@
+     Index = MuyuMenu (&Ui, &Config, Countdown);
+     if (Index >= Config.EntryCount) return EFI_UNSUPPORTED;""")
+ main = change(main, "    BootCopy = *Entry;",'''    BootCopy = *Entry;
+-    if (Index == 4) BootCopy.Args = L"muyu.storage38";''')
++    if (Index == 4) BootCopy.Args = L"muyu.storage39";''')
+ menu = change(menu,"Stamp (S, AndroidLocked,", "Stamp (S, Selected == 4 ? GkiFocus : GkiCard,")
+ menu = change(menu,"C->EntryCount == 4",r'''C->EntryCount == 5 &&
+     C->Entries[4].Type == UniXNUEntryLinux && C->Entries[4].Path != NULL &&
+-    C->Entries[4].Id && AsciiStrCmp (C->Entries[4].Id, "storage38") == 0 &&
++    C->Entries[4].Id && AsciiStrCmp (C->Entries[4].Id, "storage39") == 0 &&
+     C->Entries[4].Volume == C->Entries[0].Volume &&
+     C->Entries[0].Args == NULL && C->Entries[4].Args == NULL &&
+     C->Entries[0].Initrd == NULL && C->Entries[4].Initrd == NULL &&
+@@ -111,5 +111,5 @@
+ (lib/"MuyuMenu.c").write_text(menu)
+ with open("fit-errors.patch","rb") as f:
+     subprocess.run(["patch","-F","0","-p1"],cwd=lib,stdin=f,check=True)
+-for p in [path, lib/"Main.c", lib/"MuyuMenu.c", lib/"MuyuArt.h", Path("ram38.toml")]:
++for p in [path, lib/"Main.c", lib/"MuyuMenu.c", lib/"MuyuArt.h", Path("ram39.toml")]:
+     print(sha256(p.read_bytes()).hexdigest(),p)
+--- a/dual/firmware38.sh
++++ b/dual/firmware39.sh
+@@ -1,7 +1,7 @@
+ #!/bin/bash
+ # SPDX-License-Identifier: MIT
+ set -euo pipefail
+-test -f /.dockerenv && [[ "$PWD" = /tmp/*/bundle-m38.*/dual ]] || exit 1
++test -f /.dockerenv && [[ "$PWD" = /tmp/*/bundle-m39.*/dual ]] || exit 1
+ test ! -e project/Build
+ python3 -IB menu.py
+ python3 -IB fit.py project/UniXNUPkg/Library/UniXNULib/MuyuMenu.c
+@@ -17,6 +17,6 @@
+   cp "$out/FV/SILICIUM_UEFI.fd" "$out/AARCH64/UniXNU.efi" "$out/FV/Guid.xref" ../
+ ) > build.log 2>&1 || { tail -40 build.log; exit 1; }
+ tail -4 build.log
+-sed 's|Path("/project/Build/|Path("project/Build/|' ../lab/pack.py > volume38.py
+-python3 -B -c 'import volume38;volume38.verify_volume()'
++sed 's|Path("/project/Build/|Path("project/Build/|' ../lab/pack.py > volume39.py
++python3 -B -c 'import volume39;volume39.verify_volume()'
+ sha256sum SILICIUM_UEFI.fd UniXNU.efi
+--- a/lab/build38.py
++++ b/lab/build39.py
+@@ -7,7 +7,7 @@
+ import zlib
+
+ if (not Path("/.dockerenv").is_file() or Path.cwd().name!="lab" or Path("/tmp") not in Path.cwd().parents
+-    or not Path.cwd().parent.name.startswith("bundle-m38.")):
++    or not Path.cwd().parent.name.startswith("bundle-m39.")):
+     raise SystemExit("isolated lab only")
+ import sys
+ sys.path.insert(0,str(Path.cwd()))
+@@ -57,15 +57,15 @@
+ jump=native[native.index("extern __attribute__"):native.index("static EFI_STATUS finish")].replace("boot_virt","enter37")
+ loader=text("loader.c","65fbc20b43652f3f376fe760da94a1e9ff6adb9b4005455962c10695d7598b72")
+ loader=replace(loader,"0x1d59040U","0x1d58040U")
+-loader=replace(loader,"EFI_STATUS EFIAPI Launch",'#include "launch38.h"\nEFI_STATUS EFIAPI Launch')
++loader=replace(loader,"EFI_STATUS EFIAPI Launch",'#include "launch39.h"\nEFI_STATUS EFIAPI Launch')
+ point="    status = bs->AllocatePool(EfiLoaderData, size, (VOID **)&image);"
+ loader=replace(loader,point,'''    int choice=route37(bs,parent);
+     if (choice<0) return EFI_INVALID_PARAMETER;
+-    if (choice==1) return storage38(parent,bs,decoder);
++    if (choice==1) return storage39(parent,bs,decoder);
+ '''+point)
+-rd=pinned("storage.lz4","ccd7a4ec1e943ed8ec6d76ffa98186e311f041ff1ca71a5a9b7240b904ce202b")
++rd=pinned("storage.lz4","4f60c6b6e581f9ee4f82bb345078a4ec721cf50e7304ac43c9d14d50aca41783")
+ gki=pinned("GKI.z","94fea6eba8152804c2ab93f7fbec44e0d81ea23198b8f1f95b679f0024f14130")
+-require(len(rd)==2396607 and zlib.crc32(rd)==0xbe74417e and len(gki)==14774505,"payload")
++require(len(rd)==2449763 and zlib.crc32(rd)==0x70e2ebdc and len(gki)==14774505,"payload")
+ base=Path("/project/Mu_Basecore/MdePkg")
+ f=base/"Library/BaseFdtLib/libfdt/libfdt"
+ pinned(f/"fdt_rw.c","dd7c00cd8c23638a934b20f902ac94dbd75c752455549f55b6a7baf30d51daea")
+@@ -76,7 +76,7 @@
+ lib=["-I"+str(Path("dt-lib/minimal").resolve()),"-I"+str(f)]
+ inc=["-I"+str(base/"Include"),"-I"+str(base/"Include/AArch64")]
+ for name,code in (("base37.inc",helpers),("sample37.inc",placement[placement.index("#define VM31_BUF"):placement.index("static UINT64 trial31")]),
+-                  ("jump37.inc",jump),("app38.c",loader)):
++                  ("jump37.inc",jump),("app39.c",loader)):
+     Path(name).write_text(code)
+ for label,level,pin in [
+     ("tablet","board","34e93ebfac0d6f4bef4f4499eb2d8bdd59a054b9f3aec3847b1ddae15f9383bf"),
+@@ -84,20 +84,20 @@
+     z=pinned("linux-"+level+".z",pin)
+     raw=kernel(level)
+     require(raw.index(EMPTY)==0x1d58040,"report")
+-    flags=[] if label=="tablet" else ["-DLAB38=1"]
++    flags=[] if label=="tablet" else ["-DLAB39=1"]
+     with TemporaryDirectory() as tmp:
+         wd=Path(tmp)
+-        for name in ("storage.lz4","GKI.z","target38.c","app38.c","zero.c"):
++        for name in ("storage.lz4","GKI.z","target39.c","app39.c","zero.c"):
+             (wd/name).symlink_to(Path(name).resolve())
+         (wd/"linux.z").write_bytes(z)
+         local=["-I"+str(Path.cwd())]
+-        subprocess.run(common+flags+lib+local+["target38.c","zero.c",str(f/"fdt_rw.c")],cwd=wd,check=True)
++        subprocess.run(common+flags+lib+local+["target39.c","zero.c",str(f/"fdt_rw.c")],cwd=wd,check=True)
+         crc=[f"-DPACK_SIZE={len(z)}U",f"-DPACK_CRC={zlib.crc32(z)}U",f"-DRAW_CRC={zlib.crc32(raw)}U"]
+-        subprocess.run(common+flags+inc+local+crc+["app38.c"],cwd=wd,check=True)
++        subprocess.run(common+flags+inc+local+crc+["app39.c"],cwd=wd,check=True)
+         subprocess.run(["lld-link","/machine:arm64","/subsystem:efi_application","/entry:Launch",
+-             "/timestamp:0","/nodefaultlib","/out:app.efi",*objs,"target38.o","zero.o","fdt_rw.o","app38.o"],cwd=wd,check=True)
++             "/timestamp:0","/nodefaultlib","/out:app.efi",*objs,"target39.o","zero.o","fdt_rw.o","app39.o"],cwd=wd,check=True)
+         data=(wd/"app.efi").read_bytes()
+-    require(all(data.count(x)==1 for x in (EMPTY,gki,z,rd,"muyu.storage38\0".encode("utf-16-le"))),"data")
++    require(all(data.count(x)==1 for x in (EMPTY,gki,z,rd,"muyu.storage39\0".encode("utf-16-le"))),"data")
+     require(data.index(EMPTY)%8==0 and (b"ttyAMA0" in data)==(label=="machine"),"identity")
+-    save("app38-"+label+".efi",data)
++    save("app39-"+label+".efi",data)
+     print(label,"report",hex(data.index(EMPTY)))
+--- a/lab/launch38.h
++++ b/lab/launch39.h
+@@ -7,18 +7,18 @@
+ #include "efi_view36.h"
+ #include "jump37.inc"
+
+-extern int prepare38(const VOID *,VOID *,const UINT8 *,UINT8 *);
++extern int prepare39(const VOID *,VOID *,const UINT8 *,UINT8 *);
+ extern const UINT8 init37[];
+ #define BASE37 0xb2000000ULL
+ #define TREE37 0xba000000ULL
+ #define SPAN37 0x22d0000ULL
+-#define REPORT_ERR(n) EFIERR(0x3800U+(n))
++#define REPORT_ERR(n) EFIERR(0x3900U+(n))
+
+ static int route37(EFI_BOOT_SERVICES *bs, EFI_HANDLE self)
+ {
+     EFI_LOADED_IMAGE_PROTOCOL *image=NULL;
+     EFI_GUID guid=EFI_LOADED_IMAGE_PROTOCOL_GUID;
+-    static const CHAR16 option[]=L"muyu.storage38";
++    static const CHAR16 option[]=L"muyu.storage39";
+     if (bs->HandleProtocol(self,&guid,(VOID **)&image)!=EFI_SUCCESS || !image) return -1;
+     if (!image->LoadOptionsSize && !image->LoadOptions) return 0;
+     if (!image->LoadOptions || image->LoadOptionsSize!=sizeof(option)) return -1;
+@@ -32,7 +32,7 @@
+     EFI_GUID guid=EFI_GRAPHICS_OUTPUT_PROTOCOL_GUID;
+     EFI_GRAPHICS_OUTPUT_PROTOCOL *g=NULL;
+     UINT64 attr=0, summary=efi_view35(bs,&attr);
+-#ifdef LAB38
++#ifdef LAB39
+     if (summary!=0x12b000127ULL || attr!=8) return FALSE;
+ #else
+     if (summary!=0x12b00013fULL || attr!=0x100f) return FALSE;
+@@ -83,7 +83,7 @@
+             TREE37,TREE37+0x200000);
+ }
+
+-static EFI_STATUS storage38(EFI_HANDLE self, EFI_BOOT_SERVICES *bs, EFI_DECOMPRESS_PROTOCOL *decoder)
++static EFI_STATUS storage39(EFI_HANDLE self, EFI_BOOT_SERVICES *bs, EFI_DECOMPRESS_PROTOCOL *decoder)
+ {
+     const UINT64 loc[]={BASE37,VM31_END,TREE37};
+     const UINTN pages[]={SPAN37>>12,EFI_SIZE_TO_PAGES(VM31_RD),512};
+@@ -101,7 +101,7 @@
+     if (!view37(bs)) return REPORT_ERR(4);
+     UINT32 size,temp;
+     if ((UINTN)end31-(UINTN)sample31!=VM31_BUF || !crc31(bs,sample31,VM31_BUF,0x87e176f0U) ||
+-        !crc31(bs,init37,2396607U,0xbe74417eU) ||
++        !crc31(bs,init37,2449763U,0x70e2ebdcU) ||
+         decoder->GetInfo(decoder,(VOID *)sample31,VM31_BUF,&size,&temp)!=EFI_SUCCESS ||
+         size!=VM31_RAW || !temp || temp>1024*1024) return REPORT_ERR(5);
+     UINTN claimed=0;
+@@ -129,7 +129,7 @@
+         !crc31(bs,image,size,0xd0e4493aU) || !zero31((VOID *)(BASE37+size),SPAN37-size)) goto done;
+     bs->CopyMem((VOID *)VM31_END,(VOID *)VM31_ORIG_RD,VM31_RD);
+     if (!source37(bs) || !crc31(bs,(VOID *)VM31_END,VM31_RD,(UINT32)(report[14]>>32))) goto done;
+-    int code=prepare38((VOID *)VM31_ORIG_DT,(VOID *)TREE37,(VOID *)VM31_ORIG_RD,(VOID *)VM31_END);
++    int code=prepare39((VOID *)VM31_ORIG_DT,(VOID *)TREE37,(VOID *)VM31_ORIG_RD,(VOID *)VM31_END);
+     if (code) { status=REPORT_ERR(0x20+code); goto done; }
+     status=REPORT_ERR(0x30);
+     UINT32 tree_crc,rd_crc;
+@@ -139,7 +139,7 @@
+     if (!source37(bs) || !view37(bs) || !crc31(bs,image,size,0xd0e4493aU) ||
+         !crc31(bs,(VOID *)TREE37,0x200000,tree_crc) ||
+         !crc31(bs,(VOID *)VM31_END,VM31_RD,rd_crc) ||
+-        !crc31(bs,(VOID *)VM31_END,2396607U,0xbe74417eU)) goto done;
++        !crc31(bs,(VOID *)VM31_END,2449763U,0x70e2ebdcU)) goto done;
+     status=exit37(bs,self);
+ done:
+     while (claimed) {
+--- a/lab/target38.c
++++ b/lab/target39.c
+@@ -3,7 +3,7 @@
+ // base37.inc contains the pinned read-only helpers from the #M36 rehearsal.
+ #include "base37.inc"
+
+-#define INIT37 2396607U
++#define INIT37 2449763U
+ __asm__(".section .rdata,\"dr\"\n.balign 16\n.globl init37\ninit37:\n"
+         ".incbin \"storage.lz4\"\nend_init37:\n.text");
+ extern const uint8_t init37[], end_init37[];
+@@ -47,15 +47,15 @@
+             if (a<=spans[i][0] && a+len>=spans[i][1]) complete|=1U<<i;
+     }
+     if (complete!=15) return 0;
+-#ifdef LAB38
++#ifdef LAB39
+     return total==0xc0000000 && coverage35(dt)==0x2b000101010100a3ULL;
+ #else
+     return total==0x1e379d800ULL && coverage35(dt)==0x2b000101110100a3ULL;
+ #endif
+ }
+
+-static const char args37[]="muyu.storage=38 bootconfig init=/init panic=8 "
+-#ifdef LAB38
++static const char args37[]="muyu.storage=39 bootconfig init=/init panic=8 "
++#ifdef LAB39
+     "console=ttyAMA0 earlycon=pl011,0x09000000 loglevel=7 "
+ #endif
+     "clk_ignore_unused pd_ignore_unused regulator_ignore_unused";
+@@ -82,7 +82,7 @@
+     return 1;
+ }
+
+-int prepare38(const void *dt,void *scratch,input33 rd,unsigned char *dst)
++int prepare39(const void *dt,void *scratch,input33 rd,unsigned char *dst)
+ {
+     word33 out[18]={0};
+     static const uint8_t region[16]={0,0,0,0,0xe4,0x20,0,0,0,0,0,0,0,0x80,0,0};
+--- a/lab/pair38.py
++++ b/lab/pair39.py
+@@ -5,25 +5,25 @@
+ import struct, subprocess, sys
+ from tempfile import TemporaryDirectory
+ if not (Path("/.dockerenv").is_file() and Path.cwd().name=="lab" and Path("/tmp") in Path.cwd().parents
+-        and Path.cwd().parent.name.startswith("bundle-m38.")):
++        and Path.cwd().parent.name.startswith("bundle-m39.")):
+     raise SystemExit("isolated model required")
+ sys.path.insert(0,str(Path.cwd()))
+-from disk38 import fixed,require
++from disk39 import fixed,require
+ from hashlib import sha256
+-code=fixed("target38.c","9edc4611ca72c8feb50635d0a5d09be4095d1bbe02d97342ef53b1e888e8e622").decode()
++code=fixed("target39.c","fa56681aeccd61cfee5c225238b5b62c4ec805c27a969f250c8ee90204cace19").decode()
+ fixed("base37.inc","e855e1e50b47c0177fc4d4552c242d62b3098003839f441227e811c215ba4f5d")
+-src=fixed("model38/source.dtb","b102e2fc2912d8bbd2eaa74db0848da7f19f01f9311e75781cf828247ae04c2e")
+-rd=fixed("model38/source.rd","9d80b60445106b28613e4368a917e93a980e6a36e5d16f12098d324a2cee583c")
+-init=fixed("storage.lz4","ccd7a4ec1e943ed8ec6d76ffa98186e311f041ff1ca71a5a9b7240b904ce202b")
++src=fixed("model39/source.dtb","b102e2fc2912d8bbd2eaa74db0848da7f19f01f9311e75781cf828247ae04c2e")
++rd=fixed("model39/source.rd","9d80b60445106b28613e4368a917e93a980e6a36e5d16f12098d324a2cee583c")
++init=fixed("storage.lz4","4f60c6b6e581f9ee4f82bb345078a4ec721cf50e7304ac43c9d14d50aca41783")
+ def run(root):
+     c=root/"pair.c"
+     c.write_text(code.replace(r'.section .rdata,\"dr\"',r'.section .rodata,\"a\"')
+                  .replace(r'\nend_init37:',r'\n.globl end_init37\nend_init37:'))
+-    fixed(c,"6e7b74de04cc75491a0657548005e19035caca0f254cfbe9f69130c0c48c4219")
++    fixed(c,"ddeeb141bd6b8f0ec5b963ea925efd3d11661e939357324bb5f3ce609c94270f")
+     lib=root/"pair.so"
+     subprocess.run(["cc","-Wall","-Wextra","-O2","-Werror","-I.","-fPIC","-shared","-Wl,-z,defs",
+                     "-o",lib,c,"dt-lib/detach.c","dt-lib/retarget.c","-lfdt"],check=True)
+-    prep=ct.CDLL(str(lib)).prepare38
++    prep=ct.CDLL(str(lib)).prepare39
+     prep.argtypes=[ct.c_void_p]*4
+     prep.restype=ct.c_int
+     for case,expect in {"matched":0,"reordered":0,"empty":4,"total":4,"overlap":4,"kernel":4,
+@@ -70,7 +70,7 @@
+             sealed.write_bytes(buf.raw[:struct.unpack_from(">I",buf,4)[0]])
+             def get(p,k,t="s"):
+                 return subprocess.check_output(["fdtget","-t",t,sealed,p,k]).decode().strip()
+-            require(get("/chosen","bootargs")=="muyu.storage=38 bootconfig init=/init panic=8 "
++            require(get("/chosen","bootargs")=="muyu.storage=39 bootconfig init=/init panic=8 "
+                     "clk_ignore_unused pd_ignore_unused regulator_ignore_unused","params")
+             for path in ("ufshc@1d84000","ufsphy_mem@1d80000"):
+                 require(get("/soc/"+path,"status")==("okay" if path.startswith("ufshc") else "ok"),path)
+--- a/lab/disk38.py
++++ b/lab/disk39.py
+@@ -9,12 +9,12 @@
+ from pack36 import TRIAL as PARENT, REPORT as PREVIOUS
+
+ TARGETS={
+-    "tablet":(57488384,"889edee901675d011d2a40e901ead349393e1d0bd2ac07e8720b9aa3020d0092"),
+-    "machine":(57474048,"3e77b73b0ea45ddd5a859e6f1a91ee8115d4f4c65c27cd18698359ef00bb962e")}
+-TRIAL="86011a3f4c8c7ea3d1e6016e4f76b5c744df6e708db7c2998b0873679478a49e"
+-TABLET="a777de61e568a3e6e7373ebe4b0fe9fa8571b36852507d6d29d02f75491dd46e"
+-MACHINE="bb496f7034d86fcd6a2b58140324cd456d10b5df5f155c6df4a8e5aa0fba66bf"
+-REPORT=OFFSET+0x36d3000
++    "tablet":(57541120,"9d0647d092104ed32c2cfae40891493fdd4ade90c3835e6468505b93d0c2521d"),
++    "machine":(57527296,"bf275b579b00f0376fa7bb92abb7c1216470e4f7dc40d3e75f43466c0e8ec4f6")}
++TRIAL="da05f1ce092fe6ed4643349115b7e6ac4927a4fe542f6cd50de549fb070e94d2"
++TABLET="086336a4aed7eb6192545a9eeb744a26ca65acbfa4f4ca43dacaa4bed55ee2fc"
++MACHINE="f0d6f8371b2a1c8647e8b6c2b2761faf2d6b77f3af0bb4c412060dc715a6b216"
++REPORT=OFFSET+0x36dfe00
+
+ def fixed(name,pin):
+     p=Path(name)
+@@ -24,13 +24,13 @@
+
+ def disk_for(profile):
+     os.environ.update(SOURCE_DATE_EPOCH="1797986544",TZ="UTC")
+-    app="app38-"+profile+".efi"
++    app="app39-"+profile+".efi"
+     data=checked(Path(app).read_bytes(),*TARGETS[profile])
+     checked(Path("muyu.dtb").read_bytes(),66634,DTB)
+-    cfg=fixed("ram38.toml","9c7ef0cc09debc55536c5b3a795fe6500b970a8fe07bc0592ab5fd583db4fb1c")
++    cfg=fixed("ram39.toml","2550150f7d50917cf8befde31a0b918ba109e1eb43e3c105caaa072513da643f")
+     entries=tomllib.loads(cfg.decode())["entry"]
+     require(len(entries)==5 and all("args" not in e and "initrd" not in e for e in entries),"entries")
+-    files={"ram38.toml":"UniXNU/unixnu.toml",app:"muyu/Image","muyu.dtb":"muyu/muyu.dtb"}
++    files={"ram39.toml":"UniXNU/unixnu.toml",app:"muyu/Image","muyu.dtb":"muyu/muyu.dtb"}
+     with tempfile.TemporaryDirectory() as d:
+         disk=Path(d)/"data.fat"
+         make_disk(disk,files,DISK_SIZE)
+@@ -45,9 +45,9 @@
+     checked(base,SIZE,PARENT)
+     checked(disk,DISK_SIZE,TABLET)
+     require(len(disk)==DISK_SIZE and disk.count(EMPTY)==1 and disk.index(EMPTY)==REPORT,"locator")
+-    app=checked(Path("app38-tablet.efi").read_bytes(),*TARGETS["tablet"])
++    app=checked(Path("app39-tablet.efi").read_bytes(),*TARGETS["tablet"])
+     require(disk[OFFSET:OFFSET+len(app)]==app,"board application")
+-    fd=fixed("SILICIUM_UEFI.fd","db42fb841b88f07e1c78804e8c68dace3e06297cde37e3e554eb902502925045")
++    fd=fixed("SILICIUM_UEFI.fd","910806baf9e1b70f6f5c0dd28ba3c81a5e726b64c0d817cc34cc7ecee07f1681")
+     oldfd=checked(base[PAGE+N:FAT],3*MB,FD)
+     require(len(fd)==len(oldfd) and board_table(fd,41)==board_table(oldfd,41),"board geometry")
+     pos=PAGE+0x210
+@@ -63,13 +63,13 @@
+     return checked(data,SIZE,TRIAL)
+
+ if __name__=="__main__":
+-    require(Path("/.dockerenv").is_file() and Path.cwd().parent.name.startswith("bundle-m38."),"lab only")
++    require(Path("/.dockerenv").is_file() and Path.cwd().parent.name.startswith("bundle-m39."),"lab only")
+     for profile in TARGETS:
+         d=disk_for(profile)
+-        name=profile+"38.fat"
++        name=profile+"39.fat"
+         with Path(name).open("xb") as f:f.write(d)
+         print(name,len(d),sha256(d).hexdigest(),hex(d.index(EMPTY)))
+         if profile=="tablet":
+             data=candidate(Path("ram04-m36.img").read_bytes(),d)
+-            with Path("ram38.img").open("xb") as f:f.write(data)
+-            print("ram38.img",len(data),sha256(data).hexdigest())
++            with Path("ram39.img").open("xb") as f:f.write(data)
++            print("ram39.img",len(data),sha256(data).hexdigest())
+--- a/lab/model38.py
++++ b/lab/model39.py
+@@ -4,8 +4,8 @@
+ from hashlib import sha256
+ import struct, subprocess,sys,zlib
+ sys.path.insert(0,str(Path.cwd()))
+-from disk38 import fixed,require
+-require(Path("/.dockerenv").exists() and Path.cwd().parent.name.startswith("bundle-m38.") and
++from disk39 import fixed,require
++require(Path("/.dockerenv").exists() and Path.cwd().parent.name.startswith("bundle-m39.") and
+         Path.cwd().name=="lab" and Path("/tmp") in Path.cwd().parents,"lab")
+ fixed("mixed36.py","403abc55e423ffedc4978de0560511313af161d75a9bb44ab441c8c830b214bb")
+ fixed("../probe/vendor32.py","750fbf5fe8a59c1e46ab97084f5716d971166b3ff91c8901584e8b3662217e24")
+@@ -17,7 +17,7 @@
+     payload[-205:])]==[0x458cb6d8,0xf686d27f,0x5d186de7],"source")
+ orig=payload[:-205]+bytes(2374)+vendor32.record(payload[-205:],b"b")
+ require(len(orig)==22337604,"rd")
+-root=Path("model38")
++root=Path("model39")
+ root.mkdir()
+ (root/"source.rd").write_bytes(orig)
+ dt=root/"source.dtb"
+@@ -67,7 +67,7 @@
+ panel=panel.replace("EVENT_OFFSET / 4096 + 1","0x2b00")
+ (root/"reserve37.c").write_text(source)
+ (root/"panel37.c").write_text(panel)
+-(root/"UniXNU.efi").write_bytes(fixed("UniXNU.efi","2101f2aff5328fd61be47a36784c214b9126242108e6e550594822aba9426054"))
++(root/"UniXNU.efi").write_bytes(fixed("UniXNU.efi","acace33335129516eb3880bcd7cc9340aeabd8206558ce8a25132a46e1fa55f2"))
+ inc="/project/Mu_Basecore/MdePkg/Include"
+ subprocess.run(["clang","--target=aarch64-windows-msvc","-Oz","-Wall","-Wextra","-Werror","-ffreestanding",
+     "-fno-builtin","-fshort-wchar","-I"+inc,"-I"+inc+"/AArch64","-c","reserve37.c","-o","panel.obj"],cwd=root,check=True)
+--- a/lab/entry38.py
++++ b/lab/entry39.py
+@@ -11,7 +11,7 @@
+
+ from pack import require, DISK_SIZE, PAGE, MB
+ from pack_m21 import N
+-from disk38 import candidate, checked, TRIAL, SIZE, EMPTY, REPORT, FAT
++from disk39 import candidate, checked, TRIAL, SIZE, EMPTY, REPORT, FAT
+ from simulate import BOX, FD, IMAGE, FAT as DST, tree, ramdisk
+
+ STOP = bytes.fromhex("00000014")
+@@ -91,15 +91,15 @@
+         disk[REPORT:REPORT+192] = expect
+     require(saved == disk, "disk copy")
+     if name == "nominal":
+-        Path("entry38.report").write_bytes(rec)
+-        Path("entry38.tree").write_bytes(blob)
+-        Path("entry38.rd").write_bytes(rddata)
++        Path("entry39.report").write_bytes(rec)
++        Path("entry39.tree").write_bytes(blob)
++        Path("entry39.rd").write_bytes(rddata)
+     print("PASS", name, cpu, hex(regs["PC"]), rec[40:48].hex(), rec[48], hashlib.sha256(rec).hexdigest())
+
+
+ if __name__ == "__main__":
+-    data = checked(Path("ram38.img").read_bytes(), SIZE, TRIAL)
+-    args = [Path(name).read_bytes() for name in ("ram04-m36.img", "tablet38.fat")]
++    data = checked(Path("ram39.img").read_bytes(), SIZE, TRIAL)
++    args = [Path(name).read_bytes() for name in ("ram04-m36.img", "tablet39.fat")]
+     require(candidate(*args) == data, "package")
+     for i in range(2):
+         mutated = args.copy()
+--- a/lab/route38.py
++++ b/lab/route39.py
+@@ -6,33 +6,33 @@
+ from PIL import Image
+
+ if (not Path("/.dockerenv").exists() or Path.cwd().name!="lab" or Path("/tmp") not in Path.cwd().parents
+-    or not Path.cwd().parent.name.startswith("bundle-m38.")):
++    or not Path.cwd().parent.name.startswith("bundle-m39.")):
+     raise SystemExit("isolated model only")
+ sys.path.insert(0,str(Path.cwd()))
+-from disk38 import fixed, TABLET, MACHINE, EMPTY, require
++from disk39 import fixed, TABLET, MACHINE, EMPTY, require
+ from pack import make_disk,verify_disk
+ from handoff_m36 import kernel, start_pc, EFI, START
+ FB=0xe3940000
+-source=Path("model38")
++source=Path("model39")
+ fixed(EFI,"d2d1228a664adbaed2148c2661e30c930af9bf09f03b6d5aa2a8bbc9cb5cab43")
+-fixed(source/"panel.efi","4bb8df7074094a6b238a074bc1a47631c72d1294f2880dfba77ce35488cacbe6")
++fixed(source/"panel.efi","4db70c49c48f3e1b25c7c66530e32c1091c36ea328e8434897b0ecde10cd974b")
+ rd=fixed(source/"source.rd","9d80b60445106b28613e4368a917e93a980e6a36e5d16f12098d324a2cee583c")
+ dt=fixed(source/"source.dtb","b102e2fc2912d8bbd2eaa74db0848da7f19f01f9311e75781cf828247ae04c2e")
+-report=fixed("entry38.report","e156b6c9066b49892a038c44712378f70ae7f3ea6c19ec0805aad00c925bd712")
+-pixels=fixed("../probe/missing.bin","fb48f712b64fdef8adaf1ae4c505c3db040a4f624d521a411bc3fa548be05309")
++report=fixed("entry39.report","e156b6c9066b49892a038c44712378f70ae7f3ea6c19ec0805aad00c925bd712")
++pixels=fixed("../probe/missing.bin","969dacd2edab7f30fad37b6edc3cebc38587abc0f9188a990f8f0899a003111d")
+ modes={"default","select","cancel","navigation","profile","damage","tablet","bad-option","bad-archive"}
+ case=sys.argv[1]
+ require(case in modes,"case")
+ out=Path(sys.argv[2])
+ out.mkdir()
+ tablet=case=="tablet"
+-disk=fixed("tablet38.fat" if tablet else "machine38.fat",TABLET if tablet else MACHINE)
++disk=fixed("tablet39.fat" if tablet else "machine39.fat",TABLET if tablet else MACHINE)
+ if case=="bad-option":
+     key=b'default = "omarchy"'
+     require(disk.count(key)==1,"default")
+     disk=disk.replace(key,b'default = "reset"  ')
+ if case=="bad-archive":
+-    archive=fixed("storage.lz4","ccd7a4ec1e943ed8ec6d76ffa98186e311f041ff1ca71a5a9b7240b904ce202b")
++    archive=fixed("storage.lz4","4f60c6b6e581f9ee4f82bb345078a4ec721cf50e7304ac43c9d14d50aca41783")
+     disk=disk.replace(archive,archive[:-1]+bytes([archive[-1]^1]))
+ if case=="profile":
+     key=b"Muyu based on SM8635"
+@@ -164,7 +164,7 @@
+                 else:
+                     key("ret","start 4")
+                     if case!="select":
+-                        expected={"tablet":"3804","damage":"3803","profile":"3823","bad-archive":"3805"}[case]
++                        expected={"tablet":"3904","damage":"3903","profile":"3923","bad-archive":"3905"}[case]
+                         wait("muyu: StartImage:",15)
+                         wait("("+expected+")")
+                         wait("muyu: picker 3200x2136 timeout 0")
+@@ -177,14 +177,14 @@
+                         key("ret","start 0")
+             if case=="select":
+                 for text in ["Linux version 6.1.75-android14", "Run /init as init process",
+-                             "STORAGE38 input=1 display=0 code=410 index=46 providers=0 ufs=0 pages=0 errno=0"]:
++                             "STORAGE39 input=1 display=0 code=410 index=46 providers=0 ufs=0 pages=0 errno=0"]:
+                     wait(text,18)
+                 command("stop")
+                 unchanged()
+                 require(snap(FB+3200*768*4,len(pixels))==pixels,"GKI strip")
+                 frame("missing")
+                 command("cont")
+-                wait("Restarting system",14)
++                wait("Restarting system",58)
+                 for _ in range(100):
+                     if not command("query-status")["running"]:break
+                     time.sleep(.1)
+@@ -194,7 +194,7 @@
+             log=serial.read_bytes()
+             require(log.count(b"muyu: start 0")==int(case!="select") and
+                     log.count(b"muyu: start 4")==int(case not in ("default","cancel","navigation")) and
+-                    log.count(b"STORAGE38")==int(case=="select") and b"Kernel panic" not in log and
++                    log.count(b"STORAGE39")==int(case=="select") and b"Kernel panic" not in log and
+                     b"Initramfs unpacking failed" not in log and snap(FB+0x1b00000,4)==b"7SXE","wrong boot")
+             print("PASS",case)
+         finally:

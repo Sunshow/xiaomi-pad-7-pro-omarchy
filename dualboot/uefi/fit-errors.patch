@@ -1,0 +1,28 @@
+--- a/MuyuMenu.c
++++ b/MuyuMenu.c
+@@ -59,13 +59,23 @@
+ STATIC VOID
+ Line (SCREEN *S, UINTN Y, CONST CHAR8 *Text)
+ {
+-  for (UINTN I = 0; I < 31 && Text[I]; I++) {
++  // Keep the two lines aligned. Leave the original left edge for short errors.
++  // The 1040px strip has room for 37 glyphs with 444px left for the prompt.
++  UINTN Length = AsciiStrLen (Text);
++  UINTN Columns = MAX (AsciiStrLen (Detail), AsciiStrLen (Check));
++  Columns = MIN (37, MAX (31, Columns));
++  UINTN Start = LEFT + 540 - (Columns - 31) * 16;
++  for (UINTN I = 0; I < 37 && I < Length; I++) {
++    // Keep the status code or byte count visible even for very long messages.
+     UINT8 C = (UINT8)Text[I];
++    if (Length > 37 && I >= 19) {
++      C = I < 22 ? '.' : (UINT8)Text[Length - (37 - I)];
++    }
+     CONST UINT8 *Glyph = gCaFontGlyphs[C >= 32 && C <= 126 ? C - 32 : '?' - 32];
+     for (UINTN Row = 0; Row < UNIXNU_GLYPH_HEIGHT; Row++) {
+       for (UINTN Col = 0; Col < UNIXNU_GLYPH_WIDTH; Col++) {
+         if ((Glyph[Row] & (0x80 >> Col)) == 0) continue;
+-        UINT32 *P = S->Canvas + (Y + Row * 2) * W + LEFT + 540 + I * 16 + Col * 2;
++        UINT32 *P = S->Canvas + (Y + Row * 2) * W + Start + I * 16 + Col * 2;
+         P[0] = P[1] = P[W] = P[W + 1] = 0xF4C28D;
+       }
+     }

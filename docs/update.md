@@ -1,5 +1,7 @@
 # Omarchy 更新和取消都报错
 
+> [常驻菜单](../dualboot/native/)依赖启动镜像摘要、Linux 程序和 Android 回调。普通软件更新不应更改它们。快照只涵盖相应的 Linux 子卷。保持 HyperOS OTA 冻结。
+
 本页适用于使用本项目旧版 initramfs 的平板。Omarchy 4.6.1 顶栏中间的更新按钮会调用 `omarchy-update`。如果确认和取消都报错，先在平板的普通用户终端检查最近一次日志和目录权限。
 
 ```bash

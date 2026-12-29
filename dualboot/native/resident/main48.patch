@@ -1,0 +1,15 @@
+--- a/Main.c
++++ b/Main.c
+@@ -121,7 +121,11 @@
+   Countdown = TRUE;
+   for ( ; ;) {
+-    Index  = UniXNUMenuRun (&Ui, &Config, Countdown);
++
++    extern UINTN MuyuMenu (UNIXNU_UI *, UNIXNU_CONFIG *, BOOLEAN);
++    Index = MuyuMenu (&Ui, &Config, Countdown);
++    if (Index >= Config.EntryCount) return EFI_UNSUPPORTED;
+     Entry  = &Config.Entries[Index];
+     BootCopy = *Entry;
++    if (Index == 4) BootCopy.Args = L"muyu.nativeA48";
+     if (Entry->Confirm != NULL) {
+       UINTN  Choice;

@@ -1,0 +1,25 @@
+#!/system/bin/sh
+# SPDX-License-Identifier: MIT
+# KernelSU Next boot-completed.d. No reboot command, no retries or network use.
+set -eu
+umask 077
+export PATH=/system/bin:/system/xbin
+d=/data/adb/muyu-return
+[ "$(/system/bin/id -u)" = 0 ] || exit 2
+for p in /data/adb "$d" "$d/prepare-b48"; do
+    [ ! -L "$p" ] && [ "$(/system/bin/stat -c '%a:%u:%g' "$p")" = 700:0:0 ] || exit 2
+done
+[ ! -e "$d/disabled" ] && [ ! -L "$d/disabled" ] || exit 0
+[ "$(/system/bin/getprop ro.boot.slot_suffix)" = _a ] || exit 0
+[ "$(/system/bin/getprop sys.boot_completed)" = 1 ] || exit 2
+[ "$(/system/bin/sha256sum "$d/prepare-b48" | /system/bin/cut -d' ' -f1)" = "@PROGRAM_SHA256@" ] || exit 2
+if [ "$#" = 1 ] && [ "$1" = --check ]; then
+    exec "$d/prepare-b48" --check
+fi
+[ "$#" = 0 ] || exit 2
+id=$(/system/bin/cat /proc/sys/kernel/random/boot_id)
+case "$id" in ''|*[!a-f0-9-]*) exit 2 ;; esac
+[ "${#id}" = 36 ] || exit 2
+set -C
+exec >"$d/result-$id" 2>&1
+exec "$d/prepare-b48" --prepare-b

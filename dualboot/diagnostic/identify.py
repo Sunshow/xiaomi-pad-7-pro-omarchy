@@ -1,4 +1,4 @@
-"""Read-only identification for RAM trials with #M6 through #M27 on muyu."""
+"""Read-only identification for known trial builds and resident #M48 on muyu."""
 # SPDX-License-Identifier: MIT
 import hashlib
 import os
@@ -9,6 +9,26 @@ import sys
 
 RELEASE = "7.4.0-rc3-muyu-slim-00033-gb0bf31edffbe-dirty"
 VERSIONS = {
+    "#M48": ("53291d26558cf549d1810c551628214e856789391c7dbe1a215466e2ccd311c3",
+             "b27a0de6e7e8ac8a4a291dae23b933a6025c2be2c5cb27141c86a3f4ea1a2f81"),
+    "#M36": ("94155847e00bd17667761cb8d32da34259c6a566914d1496ad6844d789b51047",
+             "ce85ea698fbafa735781ce9e90556d1e567ff57e04fcf349644b01fd9b99ad53"),
+    "#M35": ("975b3210c37be0d0aca5d84641f4a99753124858ca2eaf25db813f7060958e5b",
+             "436a87487c2f467a30578b8af692f322734ff92c362561d03bc1a8046bda3e27"),
+    "#M34": ("131695484154483f19001bdad05fe1f108c09c53582a5a3ce3b718bce9f5772e",
+             "b868186d12f1508ea1275422c77bef5656ef2eb137ef52535753181e15fe9781"),
+    "#M33": ("c267821ed9a023c54b0231142c579bf7ebd247ba26defba25f60dde92fbeb18d",
+             "fccc9c5e85cb925208986aab7c20ed5fe31789c268babe97a1d8634fad8cf566"),
+    "#M32": ("055f6248b6361184f464a27d419f4d514ceb9697a5f654ec9f90df88d72626b8",
+             "db39a01294302e24955ef27e061858d2f701f9ab5841e9a89c03dff557863bc2"),
+    "#M31": ("bfc80f0ff21ec4835e29c5e3fbf63ce9deec952ffeac893ffe91d7c5794e7cb0",
+             "9fa9ebf2e7a7fd7b801ec2b11bfabc2a17a8e2782b77057738eaa95576f4489d"),
+    "#M30": ("7b632c48d8dee380a63bb6d5a2bd88af608e27f53018049d66377ce641077fab",
+             "446e6e42bc2a6edf09be1a0b5ef495e54e85cd975d0b3ddd7f0c3d62c5358155"),
+    "#M29": ("a1281ae9b33f69ff1e9d7ed1210f1b058d4e615255b8345db0340ffc4c34c9de",
+             "ddfe2ce2c5bf17c3704019ec521eb4ca490e62337f8c876b20d2b38e9faea22a"),
+    "#M28": ("e0972f2e70e200c847f33fc9b6e5f6bfb03d276ddf3cd6754e316aa493c4c92a",
+             "9224dfbeedc2f58af7dfac521173548d18f32452d88e2e864ee7f52c8e6ffb7d"),
     "#M27": ("467da6b235a893e564bf0cfcec6814b64d7d856f5a81f6fb14279a1eda19fe66",
              "ec25a81e1a7b9f9cddd43ec3e34905b9830f73ff481b460c5763506bd1a4c005"),
     "#M26": ("1bbb6b95698e89fa9ab9c06547d5dadafccf0ec942772d94e095dcfc4bc571c1",

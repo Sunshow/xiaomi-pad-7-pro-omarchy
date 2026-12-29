@@ -1,0 +1,153 @@
+--- a/probe/probe.cc
++++ b/probe/probe.cc
+@@ -173,7 +173,7 @@
+     if (viewport>=0 && close(viewport)) code=212;
+     dprintf(1,"STORAGE38 input=%d display=%d code=%u index=%u providers=%u ufs=%u pages=%u errno=%u\n",
+             int(ok),rc,code,index38,suppliers,storage,pages,err);
+-    if (!rc) sleep(9); // Time to read the panel.
++    if (!rc) sleep(45); // Time to read the panel.
+     reboot(RB_AUTOBOOT);
+     return 1;
+ }
+--- a/probe/screen.py
++++ b/probe/screen.py
+@@ -21,7 +21,7 @@
+     pen.line((959,89,959,423),fill="#3a495e",width=3)
+     for i,name in enumerate(("状态码","驱动","依赖","存储","样本页","错误号")):
+         text(im,(1170+i*332,120),name,49,GRAY)
+-    text(im,(1996,401),"未启动 HyperOS     ·     结束后自动重启     ·     请记录这六组数字",45,GRAY)
++    text(im,(1996,401),"请拍下六组数字     ·     结果保留 45 秒     ·     随后自动重启",45,GRAY)
+     return im
+
+ def atlas():
+--- a/probe/build_probe.py
++++ b/probe/build_probe.py
+@@ -21,7 +21,7 @@
+ checked("diskless.py","8953db37a4bd5b4290de7faefc992a11405c3f228645a763a2af3805c641d0c5")
+ sys.path.insert(0,str(root))
+ from diskless import archive
+-strip=checked("strip.bin","23eab2336f6dd9d90310f7c817b5c880f9e6166e11786d1198c1c3413fcc45e1")
++strip=checked("strip.bin","a0af0d07bd75682f8791a9d3ba9866f1684177c046e57cb6fa64c3d2da6e74f2")
+ atlas=checked("atlas.bin","e953dad0ee9483eb9170bddf9692522834a5faa2ac3248836045da6b3ebd9270")
+ items=checked("modules/list","e97f8079ce13b8070e75ef6837035aa7552edfea35c3c5d69d9583c879540023")
+ pages=json.loads(checked("pages.json","235304ad2ac15221b2b4a5938fce21b1d14ddf3de298d62b44a7d2e368b9e01e"))
+--- a/lab/build38.py
++++ b/lab/build38.py
+@@ -63,9 +63,9 @@
+     if (choice<0) return EFI_INVALID_PARAMETER;
+     if (choice==1) return storage38(parent,bs,decoder);
+ '''+point)
+-rd=pinned("storage.lz4","ccd7a4ec1e943ed8ec6d76ffa98186e311f041ff1ca71a5a9b7240b904ce202b")
++rd=pinned("storage.lz4","f1e36a4c25e5bf22229bf3a6a348b84001757050df913858ad3d828902b85e34")
+ gki=pinned("GKI.z","94fea6eba8152804c2ab93f7fbec44e0d81ea23198b8f1f95b679f0024f14130")
+-require(len(rd)==2396607 and zlib.crc32(rd)==0xbe74417e and len(gki)==14774505,"payload")
++require(len(rd)==2395141 and zlib.crc32(rd)==0x490ff507 and len(gki)==14774505,"payload")
+ base=Path("/project/Mu_Basecore/MdePkg")
+ f=base/"Library/BaseFdtLib/libfdt/libfdt"
+ pinned(f/"fdt_rw.c","dd7c00cd8c23638a934b20f902ac94dbd75c752455549f55b6a7baf30d51daea")
+--- a/lab/launch38.h
++++ b/lab/launch38.h
+@@ -101,7 +101,7 @@
+     if (!view37(bs)) return REPORT_ERR(4);
+     UINT32 size,temp;
+     if ((UINTN)end31-(UINTN)sample31!=VM31_BUF || !crc31(bs,sample31,VM31_BUF,0x87e176f0U) ||
+-        !crc31(bs,init37,2396607U,0xbe74417eU) ||
++        !crc31(bs,init37,2395141U,0x490ff507U) ||
+         decoder->GetInfo(decoder,(VOID *)sample31,VM31_BUF,&size,&temp)!=EFI_SUCCESS ||
+         size!=VM31_RAW || !temp || temp>1024*1024) return REPORT_ERR(5);
+     UINTN claimed=0;
+@@ -139,7 +139,7 @@
+     if (!source37(bs) || !view37(bs) || !crc31(bs,image,size,0xd0e4493aU) ||
+         !crc31(bs,(VOID *)TREE37,0x200000,tree_crc) ||
+         !crc31(bs,(VOID *)VM31_END,VM31_RD,rd_crc) ||
+-        !crc31(bs,(VOID *)VM31_END,2396607U,0xbe74417eU)) goto done;
++        !crc31(bs,(VOID *)VM31_END,2395141U,0x490ff507U)) goto done;
+     status=exit37(bs,self);
+ done:
+     while (claimed) {
+--- a/lab/target38.c
++++ b/lab/target38.c
+@@ -3,7 +3,7 @@
+ // base37.inc contains the pinned read-only helpers from the #M36 rehearsal.
+ #include "base37.inc"
+
+-#define INIT37 2396607U
++#define INIT37 2395141U
+ __asm__(".section .rdata,\"dr\"\n.balign 16\n.globl init37\ninit37:\n"
+         ".incbin \"storage.lz4\"\nend_init37:\n.text");
+ extern const uint8_t init37[], end_init37[];
+--- a/lab/pair38.py
++++ b/lab/pair38.py
+@@ -10,16 +10,16 @@
+ sys.path.insert(0,str(Path.cwd()))
+ from disk38 import fixed,require
+ from hashlib import sha256
+-code=fixed("target38.c","9edc4611ca72c8feb50635d0a5d09be4095d1bbe02d97342ef53b1e888e8e622").decode()
++code=fixed("target38.c","c1e6669167933f940d09ee7b1edd7967cee8d37412f297bf1cca4009c08eed60").decode()
+ fixed("base37.inc","e855e1e50b47c0177fc4d4552c242d62b3098003839f441227e811c215ba4f5d")
+ src=fixed("model38/source.dtb","b102e2fc2912d8bbd2eaa74db0848da7f19f01f9311e75781cf828247ae04c2e")
+ rd=fixed("model38/source.rd","9d80b60445106b28613e4368a917e93a980e6a36e5d16f12098d324a2cee583c")
+-init=fixed("storage.lz4","ccd7a4ec1e943ed8ec6d76ffa98186e311f041ff1ca71a5a9b7240b904ce202b")
++init=fixed("storage.lz4","f1e36a4c25e5bf22229bf3a6a348b84001757050df913858ad3d828902b85e34")
+ def run(root):
+     c=root/"pair.c"
+     c.write_text(code.replace(r'.section .rdata,\"dr\"',r'.section .rodata,\"a\"')
+                  .replace(r'\nend_init37:',r'\n.globl end_init37\nend_init37:'))
+-    fixed(c,"6e7b74de04cc75491a0657548005e19035caca0f254cfbe9f69130c0c48c4219")
++    fixed(c,"61463da7c97ca6e187c749268c30cfd50f8d1103bfe7fd7400f59a70646e8f41")
+     lib=root/"pair.so"
+     subprocess.run(["cc","-Wall","-Wextra","-O2","-Werror","-I.","-fPIC","-shared","-Wl,-z,defs",
+                     "-o",lib,c,"dt-lib/detach.c","dt-lib/retarget.c","-lfdt"],check=True)
+--- a/lab/disk38.py
++++ b/lab/disk38.py
+@@ -9,12 +9,12 @@
+ from pack36 import TRIAL as PARENT, REPORT as PREVIOUS
+
+ TARGETS={
+-    "tablet":(57488384,"889edee901675d011d2a40e901ead349393e1d0bd2ac07e8720b9aa3020d0092"),
+-    "machine":(57474048,"3e77b73b0ea45ddd5a859e6f1a91ee8115d4f4c65c27cd18698359ef00bb962e")}
+-TRIAL="86011a3f4c8c7ea3d1e6016e4f76b5c744df6e708db7c2998b0873679478a49e"
+-TABLET="a777de61e568a3e6e7373ebe4b0fe9fa8571b36852507d6d29d02f75491dd46e"
+-MACHINE="bb496f7034d86fcd6a2b58140324cd456d10b5df5f155c6df4a8e5aa0fba66bf"
+-REPORT=OFFSET+0x36d3000
++    "tablet":(57486848,"51340ebdb536028683fee0a2fe428370932346cf062353dbbf7b4f9f901ddc2d"),
++    "machine":(57472512,"0ae80eb62a82f97236c2a11f57cd626ca6514de6b0e1722ed23ad65243513bce")}
++TRIAL="fb83e2e3ba2dd6c6f45c70e49001d5608d6f1969a5c72e4f1dcac45b46a38ed6"
++TABLET="09618b930fc43a08a705a8ecadad8fae0d7ebd5ae43a7a220b933b81022d00d5"
++MACHINE="a5c84992311ddc500070c66af711435a90be9fc252bc43e9510780169d52867b"
++REPORT=OFFSET+0x36d2a00
+
+ def fixed(name,pin):
+     p=Path(name)
+--- a/lab/route38.py
++++ b/lab/route38.py
+@@ -19,7 +19,7 @@
+ rd=fixed(source/"source.rd","9d80b60445106b28613e4368a917e93a980e6a36e5d16f12098d324a2cee583c")
+ dt=fixed(source/"source.dtb","b102e2fc2912d8bbd2eaa74db0848da7f19f01f9311e75781cf828247ae04c2e")
+ report=fixed("entry38.report","e156b6c9066b49892a038c44712378f70ae7f3ea6c19ec0805aad00c925bd712")
+-pixels=fixed("../probe/missing.bin","fb48f712b64fdef8adaf1ae4c505c3db040a4f624d521a411bc3fa548be05309")
++pixels=fixed("../probe/missing.bin","657307a19e045de3b8fb86322a068c2a876a4e6d46cce2d711f99932eecfd00a")
+ modes={"default","select","cancel","navigation","profile","damage","tablet","bad-option","bad-archive"}
+ case=sys.argv[1]
+ require(case in modes,"case")
+@@ -32,7 +32,7 @@
+     require(disk.count(key)==1,"default")
+     disk=disk.replace(key,b'default = "reset"  ')
+ if case=="bad-archive":
+-    archive=fixed("storage.lz4","ccd7a4ec1e943ed8ec6d76ffa98186e311f041ff1ca71a5a9b7240b904ce202b")
++    archive=fixed("storage.lz4","f1e36a4c25e5bf22229bf3a6a348b84001757050df913858ad3d828902b85e34")
+     disk=disk.replace(archive,archive[:-1]+bytes([archive[-1]^1]))
+ if case=="profile":
+     key=b"Muyu based on SM8635"
+@@ -184,7 +184,10 @@
+                 require(snap(FB+3200*768*4,len(pixels))==pixels,"GKI strip")
+                 frame("missing")
+                 command("cont")
+-                wait("Restarting system",14)
++                shown=time.monotonic()
++                wait("Restarting system",58)
++                print("seconds held after screen capture",round(time.monotonic()-shown,2))
++                require(time.monotonic()-shown>43,"early restart")
+                 for _ in range(100):
+                     if not command("query-status")["running"]:break
+                     time.sleep(.1)
