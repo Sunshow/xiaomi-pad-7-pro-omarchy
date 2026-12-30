@@ -17,6 +17,7 @@ FILES = {
         "default/hypr/workspace-modes.lua",
     ],
     "wvkbd": ["layout.mobintl.h"],
+    "sheng_devauth": ["main.c"],
 }
 
 

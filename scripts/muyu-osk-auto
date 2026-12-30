@@ -98,88 +98,141 @@ def set_visible(want):
     run([TOGGLE], timeout=4.0)
 
 
-def external_keyboard_present():
-    """A real keyboard advertises KEY_A, KEY_Z and KEY_SPACE.
+# KEY_Q (16), KEY_ENTER (28), KEY_A (30), KEY_Z (44), KEY_SPACE (57)
+REQUIRED_KEY_MASK = (1 << 16) | (1 << 28) | (1 << 30) | (1 << 44) | (1 << 57)
+ATTACH_DEBOUNCE_TICKS = 2
+DETACH_DEBOUNCE_TICKS = 4
 
-    The tablet's power/reset/gpio/headset devices only advertise a few keys,
-    so they do not match. Wayland virtual keyboards are not in /sys/class/input.
+
+def parse_key_bitmap(raw, word_bits=None):
+    """Parse Linux sysfs input capabilities/key bitmap.
+
+    Linux drivers/input/input.c (input_print_bitmap) prints hex words from the
+    most-significant non-zero unsigned long down to word 0 (parts[-1]).
     """
-    required = (1 << 30) | (1 << 44) | (1 << 57)  # KEY_A, KEY_Z, KEY_SPACE
-    pattern = os.path.join(SYSFS, "class/input/event*/device/capabilities/key")
-    for path in glob.glob(pattern):
+    parts = raw.split()
+    if not parts:
+        return 0
+    if word_bits is None:
+        word_bits = 64 if sys.maxsize > (1 << 32) else 32
+    if any(len(part) > 8 for part in parts):
+        word_bits = 64
+    bitmap = 0
+    try:
+        for part in parts:
+            bitmap = (bitmap << word_bits) | int(part, 16)
+    except ValueError:
+        return 0
+    return bitmap
+
+
+def external_keyboard_devices(sysfs=None, word_bits=None):
+    """Return sorted names of real physical keyboards currently attached.
+
+    A real keyboard advertises full letter keys plus Enter and Space.
+    The tablet's power/reset/gpio/headset/touchpad/stylus devices only advertise
+    specific buttons/switches, so they do not match. Wayland virtual keyboards
+    (wvkbd) are not exposed in /sys/class/input.
+    """
+    root = SYSFS if sysfs is None else sysfs
+    pattern = os.path.join(root, "class/input/event*/device/capabilities/key")
+    names = set()
+    for path in sorted(glob.glob(pattern)):
         try:
             with open(path, "r", encoding="utf-8") as handle:
-                parts = handle.read().split()
+                raw = handle.read()
         except OSError:
             continue
-        if not parts:
+        bitmap = parse_key_bitmap(raw, word_bits=word_bits)
+        if (bitmap & REQUIRED_KEY_MASK) != REQUIRED_KEY_MASK:
             continue
+        dev_dir = os.path.dirname(os.path.dirname(path))
+        name_path = os.path.join(dev_dir, "name")
         try:
-            word0 = int(parts[0], 16)
-        except ValueError:
-            continue
-        if (word0 & required) == required:
-            return True
-    return False
+            with open(name_path, "r", encoding="utf-8") as handle:
+                name = handle.read().strip()
+        except OSError:
+            name = ""
+        if not name:
+            name = os.path.basename(os.path.dirname(dev_dir))
+        names.add(name)
+    return sorted(names)
+
+
+def external_keyboard_present(sysfs=None, word_bits=None):
+    return bool(external_keyboard_devices(sysfs=sysfs, word_bits=word_bits))
 
 
 def log(message):
     print(f"{time.strftime('%H:%M:%S')} {message}", flush=True)
 
 
+class OskAutoController:
+    """State machine for focus-driven OSK visibility with physical keyboard suppression."""
+
+    def __init__(self, initial_focus, initial_devices):
+        self.last_focus = initial_focus
+        self.last_ext = bool(initial_devices)
+        self.pending = initial_focus
+        self.pending_count = 0
+        self.ext_pending = self.last_ext
+        self.ext_count = 0
+
+    def step(self, current_focus, devices):
+        """Process one 250ms tick. Return desired visibility (bool) or None."""
+        action = None
+
+        if current_focus != self.pending:
+            self.pending = current_focus
+            self.pending_count = 1
+        else:
+            self.pending_count = min(self.pending_count + 1, 1000)
+
+        ext = bool(devices)
+        if ext != self.ext_pending:
+            self.ext_pending = ext
+            self.ext_count = 1
+        else:
+            self.ext_count = min(self.ext_count + 1, 1000)
+
+        need_ticks = ATTACH_DEBOUNCE_TICKS if ext else DETACH_DEBOUNCE_TICKS
+        if self.ext_count >= need_ticks and ext != self.last_ext:
+            self.last_ext = ext
+            if self.last_ext:
+                log(f"external keyboard attached ({devices}): hiding OSK")
+                action = False
+            else:
+                log("external keyboard detached")
+                if self.pending is not None:
+                    action = True
+
+        if self.pending_count >= 2 and self.pending != self.last_focus:
+            old = self.last_focus
+            self.last_focus = self.pending
+            log(f"focus {old} -> {self.last_focus}")
+            if not (self.last_ext or ext):
+                action = self.last_focus is not None
+
+        return action
+
+
 def main():
     setup_env()
     last_focus = focused_ic()  # start in sync; don't toggle at login
-    last_ext = external_keyboard_present()
-    if last_ext and wvkbd_visible():
+    devices = external_keyboard_devices()
+    controller = OskAutoController(last_focus, devices)
+    if controller.last_ext and wvkbd_visible():
         set_visible(False)
-    log(f"started focus={last_focus} external_keyboard={last_ext}")
-
-    pending = last_focus
-    pending_count = 0
-    ext_pending = last_ext
-    ext_count = 0
-    tick = 0
+    log(
+        f"started focus={last_focus} external_keyboard={controller.last_ext}"
+        + (f" devices={devices}" if devices else "")
+    )
 
     while True:
         time.sleep(0.25)
-        tick += 1
-
-        current = focused_ic()
-        if current != pending:
-            pending = current
-            pending_count = 1
-        else:
-            pending_count = min(pending_count + 1, 1000)
-
-        # Check the keyboard every second; debounce two checks (~2s).
-        if tick % 4 == 0:
-            ext = external_keyboard_present()
-            if ext != ext_pending:
-                ext_pending = ext
-                ext_count = 1
-            else:
-                ext_count = min(ext_count + 1, 1000)
-            if ext_count >= 2 and ext != last_ext:
-                last_ext = ext
-                if last_ext:
-                    log("external keyboard attached: hiding OSK")
-                    if wvkbd_visible():
-                        set_visible(False)
-                else:
-                    log("external keyboard detached")
-                    if pending is not None:
-                        set_visible(True)
-
-        if pending_count >= 2 and pending != last_focus:
-            old = last_focus
-            last_focus = pending
-            log(f"focus {old} -> {last_focus}")
-            if not last_ext:
-                if last_focus is not None:
-                    set_visible(True)
-                else:
-                    set_visible(False)
+        action = controller.step(focused_ic(), external_keyboard_devices())
+        if action is not None:
+            set_visible(action)
 
 
 if __name__ == "__main__":

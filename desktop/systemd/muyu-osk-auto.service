@@ -8,6 +8,7 @@ ConditionPathExists=%h/.local/bin/muyu-osk-auto
 
 [Service]
 Type=simple
+KillMode=process
 Environment=PYTHONUNBUFFERED=1
 ExecStart=/usr/bin/python3 %h/.local/bin/muyu-osk-auto
 Restart=on-failure

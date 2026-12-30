@@ -90,7 +90,7 @@ install -Dm755 scripts/muyu-wvkbd-toggle "$HOME/.local/bin/muyu-wvkbd-toggle"
 
 ## 焦点自动弹收键盘与弹窗避让
 
-Wayland 合成器只允许单一 `zwp_input_method_v2` 客户端，`wvkbd` 自带的 `--auto` 无法与 Fcitx5 同时启用。[自动弹收守护脚本](../scripts/muyu-osk-auto)与[用户级服务](../desktop/systemd/muyu-osk-auto.service)改为轮询 Fcitx5 的焦点输入上下文（`org.fcitx.Fcitx5`），在输入框获得或失去焦点时自动调用 `muyu-wvkbd-toggle` 显示或隐藏屏幕键盘，同时保留 Fcitx5 拼音候选；当检测到接入具备完整字母键的实体键盘时自动收起并暂停弹出，且不会覆盖手动开关操作。
+Wayland 合成器只允许单一 `zwp_input_method_v2` 客户端，`wvkbd` 自带的 `--auto` 无法与 Fcitx5 同时启用。[自动弹收守护脚本](../scripts/muyu-osk-auto)与[用户级服务](../desktop/systemd/muyu-osk-auto.service)改为轮询 Fcitx5 的焦点输入上下文（`org.fcitx.Fcitx5`），在输入框获得或失去焦点时自动调用 `muyu-wvkbd-toggle` 显示或隐藏屏幕键盘，同时保留 Fcitx5 拼音候选；按 Linux `capabilities/key` 高位字在前格式解析多字按键位图，当检测到接入具备完整字母键的实体键盘（如磁吸触点 `Xiaomi Keyboard`、USB 或蓝牙键盘）时自动收起并暂停弹出，拔下键盘且焦点仍在输入框时自动恢复弹出，且不会覆盖手动开关操作。离线测试可执行 `python3 scripts/test-osk-auto.py`。
 
 此外，Omarchy 默认的命令菜单（`omarchy.menu`）和提权弹窗（`omarchy.polkit`）使用 `ExclusionMode.Ignore` 与全屏键盘焦点独占，打开后会遮挡屏幕键盘或拦截触摸点击。本地克隆插件 [`muyu.menu`](../desktop/plugins/muyu.menu) 与 [`muyu.polkit`](../desktop/plugins/muyu.polkit) 改为 `ExclusionMode.Auto` 并在映射后切为 `WlrKeyboardFocus.OnDemand`，让弹窗自动避让底部虚拟键盘且保持按键可点。
 
@@ -124,6 +124,32 @@ systemctl --user enable --now muyu-osk-auto.service
 ```
 
 两个克隆插件派生自 Omarchy 4.6.3 的对应组件，许可说明见 [NOTICE](../NOTICE.md)。卸载时执行 `systemctl --user disable --now muyu-osk-auto.service`，删除两个插件目录并从 `shell.json` 恢复 `omarchy.menu` 与 `omarchy.polkit` 即可。
+
+## 原装磁吸键盘 MiAuth 鉴权
+
+小米原装磁吸触控板键盘（Nanosic WN8030 + WN8012，`15d9:00a3` / `15d9:00a1`）在吸合后会向主机发起 MiAuth 挑战；若用户态未打开 `/dev/nanosic_auth` 完成响应，键盘固件会在约 8～10 分钟后停止上报按键输入，直到重新拔插或热重置 `1-004c`。
+
+确保已从自有设备的原厂分区提取并合并 `/usr/lib/firmware/sm8635/muyu/devauth.mbn`（及兼容软链 `/usr/lib/firmware/qcom -> .`），在平板上运行[构建脚本](../scripts/build-devauth.sh)拉取固定版本的 `sheng_devauth` 并应用[路径适配补丁](../patches/sheng_devauth/01-muyu-devauth.patch)，再启用 [`muyu-kb-auth.service`](../configs/systemd/system/muyu-kb-auth.service)：
+
+```bash
+bash scripts/build-devauth.sh
+sudo install -Dm755 work/sheng_devauth/xiaomi_devauth /usr/local/sbin/xiaomi_devauth
+sudo install -Dm644 configs/systemd/system/muyu-kb-auth.service /etc/systemd/system/muyu-kb-auth.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now muyu-kb-auth.service
+```
+
+若启用服务前键盘已因超时锁死，无需物理拔插，直接热重置一次 `nanosic_wn8030` 即可重新握手恢复（注意 `unbind` → `bind` 会重新注册 `/dev/nanosic_auth`，随后重启一次 `muyu-kb-auth.service`）：
+
+```bash
+echo 1-004c | sudo tee /sys/bus/i2c/drivers/nanosic_wn8030/unbind
+sleep 0.5
+echo 1-004c | sudo tee /sys/bus/i2c/drivers/nanosic_wn8030/bind
+sudo systemctl restart muyu-kb-auth.service
+journalctl -u muyu-kb-auth.service -n 15 --no-pager
+```
+
+日志打印 `Got UID and keyboard challenge!` 与 `Sent pad token to kernel driver!` 即表示 QTEE + UFS RPMB 离线令牌验证通过。
 
 ## 可选的手势和顶栏按钮
 

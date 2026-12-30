@@ -12,6 +12,7 @@ Sunshow 编写的独立工具、文档和原创配置按 [MIT](LICENSE) 发布�
 | [桌面补丁](patches/omarchy)、[升级重打脚本](scripts/apply_patches.py) 与 [软件包清单](configs/rootfs-packages.txt) | [Omarchy v4.6.1](https://github.com/omacom/omarchy/tree/9cf54d3968224fa84cb3e8e8c326b62a0f6f4a6c) 及 4.6.3，David Heinemeier Hansson，[MIT](LICENSES/Omarchy-MIT.txt)。AppGrid 移植自 4.6.2rc1（4.6.3 已在上游合入），参见 [#22193](https://github.com/omacom/omarchy/pull/22193)。顶栏和 Dock 的相关讨论见 [#20623](https://github.com/omacom/omarchy/pull/20623)、[#22201](https://github.com/omacom/omarchy/pull/22201) |
 | [工作区插件](desktop/plugins/muyu.workspaces)、[布局模式插件](desktop/plugins/muyu.layout-mode)、[菜单插件](desktop/plugins/muyu.menu) 与 [授权弹窗插件](desktop/plugins/muyu.polkit) | [Omarchy v4.6.1 / 4.6.3 的 Shell 插件与 OverlayWindow.qml](https://github.com/omacom/omarchy/tree/9cf54d3968224fa84cb3e8e8c326b62a0f6f4a6c/shell)，David Heinemeier Hansson，[MIT](LICENSES/Omarchy-MIT.txt)。工作区插件保留数字标签、增加当前工作区点击循环和 IPC 转发；布局模式插件为新增；菜单与授权弹窗插件改为让出屏幕键盘专属区域并释放全屏指针独占，以便触屏点按虚拟键盘。 |
 | [wvkbd 布局补丁](patches/wvkbd) | [wvkbd 源码与作者信息](https://github.com/jjsullivan5196/wvkbd/tree/a7a1d7fd0af0a0bb0bb5e193eb849078ad9095a6)。布局修改随 [GPL v3](LICENSES/wvkbd-GPL-3.0.txt) 提供。Sunshow 于 2026-12-22 添加横屏数字行和中英切换键 |
+| [磁吸键盘 MiAuth 补丁](patches/sheng_devauth) | 构建时拉取 [map220v/sheng_devauth](https://github.com/map220v/sheng_devauth/tree/8235e2ab34894178e03e86165318b364aa57b064)，其附带的 QCBOR、`quic-teec` 与 `minkipc` 适用 [BSD 3-Clause](LICENSES/BSD-3-Clause.txt)。本地补丁将固件路径适配至 `sm8635/muyu/devauth.mbn`，仓库不附带上游归档、编译产物或 `devauth.mbn` 固件 |
 
 ## 常驻菜单与后续实验
 

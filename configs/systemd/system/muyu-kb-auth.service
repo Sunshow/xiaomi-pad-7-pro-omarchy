@@ -1,0 +1,14 @@
+[Unit]
+Description=Xiaomi Pad 7 Pro (muyu) Magnetic Keyboard QTEE MiAuth Daemon
+After=local-fs.target
+ConditionPathExists=/dev/tee0
+
+[Service]
+Type=simple
+ExecStartPre=-/usr/bin/modprobe -q qcomtee
+ExecStart=/usr/local/sbin/xiaomi_devauth
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
