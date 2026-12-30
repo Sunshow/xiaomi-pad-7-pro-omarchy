@@ -1,40 +1,487 @@
 #!/bin/bash
-# Unbind WCN7850 Bluetooth UART (888000.serial) before suspend and rebind after
-# resume so qcom_geni_serial_suspend never hits an unhandled Level IRQ 171 storm.
+# Xiaomi Pad 7 Pro (muyu) suspend & standby coordinator:
+# 1) When external USB/wireless power is online, ADSP PMIC_GLINK wakes SM8635
+#    from PSCI deep suspend every ~4-8s over IRQF_NO_SUSPEND glink-smem, and
+#    each resume triggers a ~2s UFS Hibern8 link reset. Intercept suspend while
+#    charging and hold a dark DPMS-off + power-saver Charging Standby instead,
+#    so the screen stays 100% black and a single Power key tap wakes in ~0.2s.
+# 2) On battery, blank DPMS before deep suspend, unbind WCN7850 Bluetooth UART
+#    (888000.serial) to prevent Level IRQ 171 storms, and preserve baseline IRQ
+#    counts across dark-resume cycles with zero blind window so Power/Volume/Hall
+#    presses are never lost.
+# 3) Trip a circuit-breaker after 3 rapid (<45s) dark-resumes to park in dark
+#    power-saver standby instead of looping, and cleanly power off if battery
+#    reaches <=3% while sleeping unplugged.
 set -euo pipefail
 
 DRV="/sys/bus/platform/drivers/qcom_geni_serial"
 DEV="888000.serial"
-STATE="/run/muyu-bt-was-powered"
+GPU_MAX_NODE="/sys/class/devfreq/3d00000.gpu/max_freq"
+BT_STATE="/run/muyu-bt-was-powered"
+SNAP="/run/muyu-sleep-snapshot"
+DARK_FLAG="/run/muyu-in-dark-resume"
+ABORT_FLAG="/run/muyu-abort-suspend"
+CHARGING_STANDBY_FLAG="/run/muyu-charging-standby"
+BREAKER_FLAG="/run/muyu-dark-breaker"
+SAVED_PROFILE_FILE="/run/muyu-clamped-power-profile"
+SIM_BG_FLAG="/run/muyu-test-simulate-bg-wake"
+FORCE_DEEP_FLAG="/run/muyu-test-force-deep-suspend"
+
+FAST_WAKE_THRESHOLD_SEC=45
+MAX_FAST_DARK_STREAK=3
+
+human_irq_sum() {
+  local ignore_rtc="${1:-0}"
+  awk -v ign_rtc="$ignore_rtc" '
+    /(pmic_pwrkey|pmic_resin|Volume Up|Lid Hall|Table Hall)$/ || (ign_rtc == 0 && /pm8xxx_rtc_alarm$/) {
+      for (i = 2; i <= NF; i++) {
+        if ($i ~ /^[0-9]+$/) sum += $i
+        else break
+      }
+    }
+    END { printf "%d\n", sum + 0 }
+  ' /proc/interrupts
+}
+
+rtc_irq_sum() {
+  awk '
+    /pm8xxx_rtc_alarm$/ {
+      for (i = 2; i <= NF; i++) {
+        if ($i ~ /^[0-9]+$/) sum += $i
+        else break
+      }
+    }
+    END { printf "%d\n", sum + 0 }
+  ' /proc/interrupts
+}
+
+read_int_file() {
+  local v
+  v=$(cat "$1" 2>/dev/null || echo 0)
+  [[ $v =~ ^-?[0-9]+$ ]] && printf '%s\n' "$v" || echo 0
+}
+
+read_boottime_sec() {
+  awk '{ printf "%d\n", int($1) }' /proc/uptime
+}
+
+usb_power_online() {
+  [[ -f "$FORCE_DEEP_FLAG" ]] && { echo 0; return 0; }
+  read_int_file /sys/class/power_supply/qcom-battmgr-usb/online
+}
+
+wls_power_online() {
+  [[ -f "$FORCE_DEEP_FLAG" ]] && { echo 0; return 0; }
+  read_int_file /sys/class/power_supply/qcom-battmgr-wls/online
+}
+
+external_power_online() {
+  if (( $(usb_power_online) == 1 || $(wls_power_online) == 1 )); then
+    echo 1
+  else
+    echo 0
+  fi
+}
+
+udc_is_attached() {
+  [[ -f "$FORCE_DEEP_FLAG" ]] && { echo 0; return 0; }
+  local st
+  st=$(cat /sys/class/udc/a600000.usb/state 2>/dev/null || echo "not attached")
+  [[ $st != "not attached" ]] && echo 1 || echo 0
+}
+
+usb_is_host() {
+  local r
+  r=$(cat /sys/class/usb_role/a600000.usb-role-switch/role 2>/dev/null || echo "device")
+  [[ $r == "host" ]] && echo 1 || echo 0
+}
+
+clamp_power_saver() {
+  if [[ ! -f "$SAVED_PROFILE_FILE" ]] && [[ -x /usr/bin/powerprofilesctl ]]; then
+    local cur
+    cur=$(timeout 2 /usr/bin/powerprofilesctl get 2>/dev/null || true)
+    if [[ -n $cur ]]; then
+      printf '%s\n' "$cur" > "$SAVED_PROFILE_FILE"
+    fi
+  fi
+  if [[ -x /usr/bin/powerprofilesctl ]]; then
+    timeout 2 /usr/bin/powerprofilesctl set power-saver >/dev/null 2>&1 || true
+  fi
+  if [[ -w "$GPU_MAX_NODE" ]]; then
+    echo 500000000 > "$GPU_MAX_NODE" 2>/dev/null || true
+  fi
+}
+
+restore_power_profile() {
+  if [[ -w "$GPU_MAX_NODE" ]]; then
+    echo 1000000000 > "$GPU_MAX_NODE" 2>/dev/null || true
+  fi
+  if [[ -f "$SAVED_PROFILE_FILE" ]]; then
+    local prev
+    prev=$(cat "$SAVED_PROFILE_FILE" 2>/dev/null || true)
+    rm -f "$SAVED_PROFILE_FILE"
+    if [[ $prev == "performance" ]] && (( $(external_power_online) == 0 )); then
+      prev="balanced"
+    fi
+    if [[ -n $prev ]] && [[ -x /usr/bin/powerprofilesctl ]]; then
+      timeout 2 /usr/bin/powerprofilesctl set "$prev" >/dev/null 2>&1 || true
+    fi
+  fi
+}
+
+for_each_hypr_session() {
+  local action="$1" rdir uid pw user gid home sig
+  for rdir in /run/user/*; do
+    [[ -d $rdir/hypr ]] || continue
+    uid=${rdir##*/}
+    [[ $uid =~ ^[0-9]+$ ]] || continue
+    pw=$(getent passwd "$uid" || true)
+    [[ -n $pw ]] || continue
+    user=$(printf '%s' "$pw" | cut -d: -f1)
+    gid=$(printf '%s' "$pw" | cut -d: -f4)
+    home=$(printf '%s' "$pw" | cut -d: -f6)
+    [[ -n $user && -n $gid && -n $home ]] || continue
+    sig=$(ls "$rdir/hypr" 2>/dev/null | head -n1 || true)
+    [[ -n $sig ]] || continue
+    if [[ $action == "off" ]]; then
+      /usr/bin/setpriv --reuid="$uid" --regid="$gid" --init-groups /usr/bin/env \
+        USER="$user" LOGNAME="$user" HOME="$home" \
+        XDG_RUNTIME_DIR="$rdir" DBUS_SESSION_BUS_ADDRESS="unix:path=$rdir/bus" \
+        HYPRLAND_INSTANCE_SIGNATURE="$sig" OMARCHY_PATH=/usr/share/omarchy \
+        /usr/bin/omarchy-brightness-display off >/dev/null 2>&1 || true
+    elif [[ $action == "wake" ]]; then
+      /usr/bin/setpriv --reuid="$uid" --regid="$gid" --init-groups /usr/bin/env \
+        USER="$user" LOGNAME="$user" HOME="$home" \
+        XDG_RUNTIME_DIR="$rdir" DBUS_SESSION_BUS_ADDRESS="unix:path=$rdir/bus" \
+        HYPRLAND_INSTANCE_SIGNATURE="$sig" OMARCHY_PATH=/usr/share/omarchy \
+        /usr/bin/omarchy-system-wake >/dev/null 2>&1 || true
+      /usr/bin/setpriv --reuid="$uid" --regid="$gid" --init-groups /usr/bin/env \
+        USER="$user" LOGNAME="$user" HOME="$home" \
+        XDG_RUNTIME_DIR="$rdir" DBUS_SESSION_BUS_ADDRESS="unix:path=$rdir/bus" \
+        HYPRLAND_INSTANCE_SIGNATURE="$sig" OMARCHY_PATH=/usr/share/omarchy \
+        /usr/bin/omarchy-shell -q idle rearm >/dev/null 2>&1 || true
+    fi
+  done
+}
+
+any_hypr_dpms_on() {
+  local rdir uid pw user gid home sig st
+  for rdir in /run/user/*; do
+    [[ -d $rdir/hypr ]] || continue
+    uid=${rdir##*/}
+    [[ $uid =~ ^[0-9]+$ ]] || continue
+    pw=$(getent passwd "$uid" || true)
+    [[ -n $pw ]] || continue
+    user=$(printf '%s' "$pw" | cut -d: -f1)
+    gid=$(printf '%s' "$pw" | cut -d: -f4)
+    home=$(printf '%s' "$pw" | cut -d: -f6)
+    [[ -n $user && -n $gid && -n $home ]] || continue
+    sig=$(ls "$rdir/hypr" 2>/dev/null | head -n1 || true)
+    [[ -n $sig ]] || continue
+    st=$(/usr/bin/setpriv --reuid="$uid" --regid="$gid" --init-groups /usr/bin/env \
+      USER="$user" LOGNAME="$user" HOME="$home" \
+      XDG_RUNTIME_DIR="$rdir" DBUS_SESSION_BUS_ADDRESS="unix:path=$rdir/bus" \
+      HYPRLAND_INSTANCE_SIGNATURE="$sig" \
+      /usr/bin/hyprctl monitors -j 2>/dev/null | /usr/bin/jq -r '[.[] | select(.disabled == false) | .dpmsStatus] | any' 2>/dev/null || echo "false")
+    if [[ $st == "true" ]]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+restore_bluetooth() {
+  if [[ ! -e "$DRV/$DEV" ]]; then
+    echo "$DEV" > "$DRV/bind" 2>/dev/null || true
+  fi
+  if [[ -f "$BT_STATE" ]]; then
+    rm -f "$BT_STATE"
+    for _ in $(seq 1 20); do
+      if /usr/bin/bluetoothctl show >/dev/null 2>&1; then
+        /usr/bin/bluetoothctl power on >/dev/null 2>&1 || true
+        break
+      fi
+      sleep 0.2
+    done
+  fi
+}
+
+unbind_bluetooth() {
+  if [[ -e "$DRV/$DEV" ]]; then
+    rm -f "$BT_STATE"
+    if /usr/bin/bluetoothctl show 2>/dev/null | grep -q "Powered: yes"; then
+      echo "yes" > "$BT_STATE"
+      timeout 3 /usr/bin/bluetoothctl power off >/dev/null 2>&1 || true
+    fi
+    echo "$DEV" > "$DRV/unbind" 2>/dev/null || true
+  fi
+}
+
+write_snapshot() {
+  local p_irq="$1" p_irq_no_rtc="$2" p_usb="$3" p_wls="$4" p_udc="$5" p_host="$6" streak="$7" btime="$8"
+  cat > "$SNAP" <<EOF
+prev_irq=${p_irq}
+prev_irq_no_rtc=${p_irq_no_rtc}
+prev_usb=${p_usb}
+prev_wls=${p_wls}
+prev_udc=${p_udc}
+prev_host=${p_host}
+fast_dark_streak=${streak}
+last_suspend_boottime=${btime}
+EOF
+}
+
+check_wake_reason() {
+  local ign_rtc="$1"
+  local prev_irq=0 prev_irq_no_rtc=0 prev_usb=0 prev_wls=0 prev_udc=0 prev_host=0
+  local fast_dark_streak=0 last_suspend_boottime=0
+  if [[ -f $SNAP ]]; then
+    # shellcheck disable=SC1090
+    source "$SNAP"
+  fi
+
+  local curr_irq base_irq
+  if (( ign_rtc == 1 )); then
+    curr_irq=$(human_irq_sum 1)
+    base_irq=$prev_irq_no_rtc
+  else
+    curr_irq=$(human_irq_sum 0)
+    base_irq=$prev_irq
+  fi
+
+  if (( curr_irq > base_irq )); then
+    echo "key-hall-or-rtc-irq(${base_irq}->${curr_irq})"
+    return 0
+  fi
+
+  local curr_usb curr_wls curr_udc curr_host
+  curr_usb=$(usb_power_online)
+  curr_wls=$(wls_power_online)
+  curr_udc=$(udc_is_attached)
+  curr_host=$(usb_is_host)
+
+  if (( prev_usb == 0 && curr_usb == 1 )); then
+    echo "usb-power-attached"
+    return 0
+  fi
+  if (( prev_wls == 0 && curr_wls == 1 )); then
+    echo "wireless-power-attached"
+    return 0
+  fi
+  if (( prev_udc == 0 && curr_udc == 1 )); then
+    echo "usb-host-pc-attached"
+    return 0
+  fi
+  if (( prev_host == 0 && curr_host == 1 )); then
+    echo "usb-otg-device-attached"
+    return 0
+  fi
+  if any_hypr_dpms_on; then
+    echo "user-input-enabled-dpms"
+    return 0
+  fi
+
+  return 1
+}
+
+full_wake() {
+  local reason="$1"
+  rm -f "$DARK_FLAG" "$SNAP" "$ABORT_FLAG" "$CHARGING_STANDBY_FLAG" "$BREAKER_FLAG"
+  logger -t muyu-bt-sleep "full-wake: reason=${reason}; lighting display and restoring Bluetooth"
+  restore_power_profile
+  for_each_hypr_session wake
+  restore_bluetooth
+}
 
 case "${1:-}" in
   pre)
-    rm -f "$STATE"
-    if /usr/bin/bluetoothctl show 2>/dev/null | grep -q "Powered: yes"; then
-      echo "yes" > "$STATE"
-      /usr/bin/bluetoothctl power off >/dev/null 2>&1 || true
+    rm -f "$ABORT_FLAG"
+
+    if [[ -f "$DARK_FLAG" ]]; then
+      # Automatic dark-resume re-suspend: preserve baseline prev_irq so any key
+      # press during the dark-resume transition aborts suspend instead of being overwritten.
+      if reason=$(check_wake_reason 0); then
+        printf '%s\n' "$reason" > "$ABORT_FLAG"
+        logger -t muyu-bt-sleep "pre: aborting dark re-suspend due to wake event: ${reason}"
+        exit 0
+      fi
+      if (( $(external_power_online) == 1 )); then
+        human_irq_sum 1 > "$CHARGING_STANDBY_FLAG"
+        logger -t muyu-bt-sleep "pre: external power online during dark re-suspend; switching to DPMS-off charging standby"
+        exit 0
+      fi
+      for_each_hypr_session off
+      clamp_power_saver
+      if [[ -e "$DRV/$DEV" ]]; then
+        echo "$DEV" > "$DRV/unbind" 2>/dev/null || true
+      fi
+      if [[ -f "$SNAP" ]]; then
+        sed -i "s/^last_suspend_boottime=.*/last_suspend_boottime=$(read_boottime_sec)/" "$SNAP" 2>/dev/null || true
+      fi
+      exit 0
     fi
-    if [[ -e "$DRV/$DEV" ]]; then
-      echo "$DEV" > "$DRV/unbind" || true
+
+    # Fresh human-initiated or idle-initiated suspend.
+    rm -f "$CHARGING_STANDBY_FLAG"
+    init_irq=$(human_irq_sum 0)
+    init_irq_no_rtc=$(human_irq_sum 1)
+    init_usb=$(usb_power_online)
+    init_wls=$(wls_power_online)
+    init_udc=$(udc_is_attached)
+    init_host=$(usb_is_host)
+    init_btime=$(read_boottime_sec)
+
+    clamp_power_saver
+    for_each_hypr_session off
+
+    if (( init_usb == 1 || init_wls == 1 )); then
+      printf '%s\n' "$init_irq_no_rtc" > "$CHARGING_STANDBY_FLAG"
+      rm -f "$SNAP"
+      logger -t muyu-bt-sleep "pre: external power online; entering DPMS-off power-saver charging standby"
+      exit 0
     fi
+
+    write_snapshot "$init_irq" "$init_irq_no_rtc" "$init_usb" "$init_wls" "$init_udc" "$init_host" 0 "$init_btime"
+    unbind_bluetooth
     ;;
+
+  suspend-exec)
+    if [[ -f "$ABORT_FLAG" ]]; then
+      logger -t muyu-bt-sleep "suspend-exec: skipping kernel suspend due to pending wake event"
+      exit 0
+    fi
+    if [[ -f "$CHARGING_STANDBY_FLAG" ]] || (( $(external_power_online) == 1 )); then
+      [[ -f "$CHARGING_STANDBY_FLAG" ]] || human_irq_sum 1 > "$CHARGING_STANDBY_FLAG"
+      logger -t muyu-bt-sleep "suspend-exec: external power online; holding DPMS-off charging standby (skipping kernel deep-suspend)"
+      exit 0
+    fi
+    if [[ -f "$DARK_FLAG" ]]; then
+      if reason=$(check_wake_reason 0); then
+        printf '%s\n' "$reason" > "$ABORT_FLAG"
+        logger -t muyu-bt-sleep "suspend-exec: late wake event right before freeze (${reason}); aborting suspend"
+        exit 0
+      fi
+    fi
+    exec /usr/lib/systemd/systemd-sleep suspend
+    ;;
+
   post)
-    if [[ ! -e "$DRV/$DEV" ]]; then
-      echo "$DEV" > "$DRV/bind" || true
+    if [[ -f "$ABORT_FLAG" ]]; then
+      reason=$(cat "$ABORT_FLAG" 2>/dev/null || echo "aborted-before-freeze")
+      full_wake "$reason"
+      exit 0
     fi
-    if [[ -f "$STATE" ]]; then
-      rm -f "$STATE"
-      for _ in $(seq 1 20); do
-        if /usr/bin/bluetoothctl show >/dev/null 2>&1; then
-          /usr/bin/bluetoothctl power on >/dev/null 2>&1 || true
-          break
-        fi
-        sleep 0.2
-      done
+
+    if [[ -f "$CHARGING_STANDBY_FLAG" ]]; then
+      standby_base_irq=$(read_int_file "$CHARGING_STANDBY_FLAG")
+      curr_no_rtc=$(human_irq_sum 1)
+      rm -f "$DARK_FLAG" "$SNAP"
+      if (( standby_base_irq > 0 && curr_no_rtc > standby_base_irq )); then
+        full_wake "key-during-charging-standby(${standby_base_irq}->${curr_no_rtc})"
+        exit 0
+      fi
+      for_each_hypr_session off
+      restore_bluetooth
+      logger -t muyu-bt-sleep "charging-standby: panel DPMS off (bl_power=4) and power-saver active; press Power key to wake"
+      exit 0
     fi
+
+    ign_rtc=0
+    if [[ -f "$SIM_BG_FLAG" ]]; then
+      rm -f "$SIM_BG_FLAG"
+      ign_rtc=1
+    fi
+
+    reason=""
+    for _ in 1 2 3; do
+      if reason=$(check_wake_reason "$ign_rtc"); then
+        break
+      fi
+      sleep 0.2
+    done
+
+    if [[ -n $reason ]]; then
+      full_wake "$reason"
+      exit 0
+    fi
+
+    # Background wakeup without user input.
+    cap=$(read_int_file /sys/class/power_supply/qcom-battmgr-bat/capacity)
+    if (( cap > 0 && cap <= 3 && $(external_power_online) == 0 )); then
+      rm -f "$DARK_FLAG" "$SNAP"
+      logger -t muyu-bt-sleep "critical-battery(${cap}%) while sleeping unplugged; powering off cleanly to prevent 0% brownout"
+      /usr/bin/systemd-run --no-block --collect /usr/bin/systemctl poweroff >/dev/null 2>&1 || true
+      exit 0
+    fi
+
+    if (( $(external_power_online) == 1 )); then
+      human_irq_sum 1 > "$CHARGING_STANDBY_FLAG"
+      rm -f "$DARK_FLAG" "$SNAP"
+      for_each_hypr_session off
+      restore_bluetooth
+      logger -t muyu-bt-sleep "dark-resume: external power online; switching to DPMS-off charging standby"
+      exit 0
+    fi
+
+    prev_irq=0 prev_irq_no_rtc=0 prev_usb=0 prev_wls=0 prev_udc=0 prev_host=0
+    fast_dark_streak=0 last_suspend_boottime=0
+    if [[ -f "$SNAP" ]]; then
+      # shellcheck disable=SC1090
+      source "$SNAP"
+    fi
+
+    now_btime=$(read_boottime_sec)
+    slept_sec=$(( now_btime - last_suspend_boottime ))
+    if (( last_suspend_boottime > 0 && slept_sec < FAST_WAKE_THRESHOLD_SEC )); then
+      fast_dark_streak=$(( fast_dark_streak + 1 ))
+    else
+      fast_dark_streak=0
+    fi
+
+    if (( fast_dark_streak >= MAX_FAST_DARK_STREAK )); then
+      printf '%s\n' "$now_btime" > "$BREAKER_FLAG"
+      rm -f "$DARK_FLAG" "$SNAP"
+      for_each_hypr_session off
+      restore_bluetooth
+      logger -t muyu-bt-sleep "dark-resume circuit-breaker: ${fast_dark_streak} rapid wakeups (<${FAST_WAKE_THRESHOLD_SEC}s, last=${slept_sec}s); holding DPMS-off power-saver standby"
+      exit 0
+    fi
+
+    if (( ign_rtc == 1 )); then
+      prev_irq=$(( prev_irq_no_rtc + $(rtc_irq_sum) ))
+    fi
+    write_snapshot "$prev_irq" "$prev_irq_no_rtc" "$prev_usb" "$prev_wls" "$prev_udc" "$prev_host" "$fast_dark_streak" "$now_btime"
+    echo "1" > "$DARK_FLAG"
+    logger -t muyu-bt-sleep "dark-resume: background wakeup after ${slept_sec}s (streak=${fast_dark_streak}); keeping panel dark and re-suspending"
+    /usr/bin/systemd-run --no-block --collect \
+      /usr/local/sbin/muyu-bt-sleep resuspend-if-still-dark >/dev/null 2>&1 || true
     ;;
+
+  resuspend-if-still-dark)
+    sleep 0.4
+    [[ -f "$DARK_FLAG" ]] || exit 0
+    if reason=$(check_wake_reason 0); then
+      logger -t muyu-bt-sleep "aborting dark re-suspend due to late wake event: ${reason}"
+      full_wake "$reason"
+      exit 0
+    fi
+    if (( $(external_power_online) == 1 )); then
+      human_irq_sum 1 > "$CHARGING_STANDBY_FLAG"
+      rm -f "$DARK_FLAG" "$SNAP"
+      for_each_hypr_session off
+      restore_bluetooth
+      logger -t muyu-bt-sleep "aborting dark re-suspend: external power online; holding DPMS-off charging standby"
+      exit 0
+    fi
+    exec /usr/bin/systemctl suspend
+    ;;
+
+  force-wake)
+    full_wake "manual-force-wake"
+    ;;
+
   *)
-    echo "Usage: $0 {pre|post}" >&2
+    echo "Usage: $0 {pre|suspend-exec|post|resuspend-if-still-dark|force-wake}" >&2
     exit 2
     ;;
 esac

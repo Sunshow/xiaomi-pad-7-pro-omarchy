@@ -1,0 +1,17 @@
+[Unit]
+Description=Auto show/hide wvkbd on-screen keyboard on fcitx5 text focus
+PartOf=graphical-session.target
+After=graphical-session.target omarchy-fcitx5.service
+Wants=omarchy-fcitx5.service
+ConditionEnvironment=WAYLAND_DISPLAY
+ConditionPathExists=%h/.local/bin/muyu-osk-auto
+
+[Service]
+Type=simple
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 %h/.local/bin/muyu-osk-auto
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

@@ -1,0 +1,189 @@
+#!/usr/bin/env python3
+"""Auto show/hide the wvkbd on-screen keyboard from fcitx5 focus.
+
+The compositor only allows one input-method-v2 client, so wvkbd's own
+`--auto` cannot be used together with fcitx5's Wayland IM. Instead, poll
+fcitx5's focused input context and drive the existing wvkbd process through
+muyu-wvkbd-toggle. fcitx5 keeps doing pinyin and its candidate window.
+
+Auto-show is suppressed while a real external keyboard is present (detected
+by the letter keys in /sys/class/input/*/device/capabilities/key). Manual
+toggling via the bar widget / bottom-edge gesture is never overridden: the
+daemon only acts on focus transitions (and on external keyboard attach/detach).
+"""
+import glob
+import os
+import re
+import subprocess
+import sys
+import time
+
+TOGGLE = os.path.expanduser("~/.local/bin/muyu-wvkbd-toggle")
+BUSCTL = "/usr/bin/busctl"
+HYPRCTL = "/usr/bin/hyprctl"
+STATE = os.path.expanduser("~/.local/state/muyu-wvkbd-visible")
+SYSFS = os.environ.get("MUYU_OSK_SYSFS", "/sys")
+
+IC_RE = re.compile(r"IC \[([^\]]+)\].*?program:(\S*).*?focus:(\d)")
+
+
+def setup_env():
+    runtime = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+    os.environ.setdefault("XDG_RUNTIME_DIR", runtime)
+    if not os.environ.get("WAYLAND_DISPLAY"):
+        for path in sorted(glob.glob(f"{runtime}/wayland-*")):
+            if os.path.exists(path):
+                os.environ["WAYLAND_DISPLAY"] = os.path.basename(path)
+                break
+    if not os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
+        dirs = sorted(glob.glob(f"{runtime}/hypr/*/"))
+        if dirs:
+            os.environ["HYPRLAND_INSTANCE_SIGNATURE"] = os.path.basename(
+                os.path.normpath(dirs[-1])
+            )
+    os.environ.setdefault("DBUS_SESSION_BUS_ADDRESS", f"unix:path={runtime}/bus")
+
+
+def run(args, timeout=1.0):
+    try:
+        return subprocess.run(
+            args,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def focused_ic():
+    """Return (id, program) of the focused fcitx5 input context, or None."""
+    result = run(
+        [
+            BUSCTL,
+            "--user",
+            "call",
+            "org.fcitx.Fcitx5",
+            "/controller",
+            "org.fcitx.Fcitx.Controller1",
+            "DebugInfo",
+        ],
+        timeout=1.0,
+    )
+    if not result or result.returncode != 0:
+        return None
+    for line in result.stdout.splitlines():
+        match = IC_RE.search(line)
+        if match and match.group(3) == "1" and match.group(2):
+            return (match.group(1), match.group(2))
+    return None
+
+
+def wvkbd_visible():
+    result = run([HYPRCTL, "layers"], timeout=1.0)
+    if not result or result.returncode != 0:
+        try:
+            with open(STATE, "r", encoding="utf-8") as handle:
+                return handle.readline().strip() == "1"
+        except OSError:
+            return False
+    return "namespace: wvkbd" in result.stdout
+
+
+def set_visible(want):
+    if wvkbd_visible() == want:
+        return
+    run([TOGGLE], timeout=4.0)
+
+
+def external_keyboard_present():
+    """A real keyboard advertises KEY_A, KEY_Z and KEY_SPACE.
+
+    The tablet's power/reset/gpio/headset devices only advertise a few keys,
+    so they do not match. Wayland virtual keyboards are not in /sys/class/input.
+    """
+    required = (1 << 30) | (1 << 44) | (1 << 57)  # KEY_A, KEY_Z, KEY_SPACE
+    pattern = os.path.join(SYSFS, "class/input/event*/device/capabilities/key")
+    for path in glob.glob(pattern):
+        try:
+            with open(path, "r", encoding="utf-8") as handle:
+                parts = handle.read().split()
+        except OSError:
+            continue
+        if not parts:
+            continue
+        try:
+            word0 = int(parts[0], 16)
+        except ValueError:
+            continue
+        if (word0 & required) == required:
+            return True
+    return False
+
+
+def log(message):
+    print(f"{time.strftime('%H:%M:%S')} {message}", flush=True)
+
+
+def main():
+    setup_env()
+    last_focus = focused_ic()  # start in sync; don't toggle at login
+    last_ext = external_keyboard_present()
+    if last_ext and wvkbd_visible():
+        set_visible(False)
+    log(f"started focus={last_focus} external_keyboard={last_ext}")
+
+    pending = last_focus
+    pending_count = 0
+    ext_pending = last_ext
+    ext_count = 0
+    tick = 0
+
+    while True:
+        time.sleep(0.25)
+        tick += 1
+
+        current = focused_ic()
+        if current != pending:
+            pending = current
+            pending_count = 1
+        else:
+            pending_count = min(pending_count + 1, 1000)
+
+        # Check the keyboard every second; debounce two checks (~2s).
+        if tick % 4 == 0:
+            ext = external_keyboard_present()
+            if ext != ext_pending:
+                ext_pending = ext
+                ext_count = 1
+            else:
+                ext_count = min(ext_count + 1, 1000)
+            if ext_count >= 2 and ext != last_ext:
+                last_ext = ext
+                if last_ext:
+                    log("external keyboard attached: hiding OSK")
+                    if wvkbd_visible():
+                        set_visible(False)
+                else:
+                    log("external keyboard detached")
+                    if pending is not None:
+                        set_visible(True)
+
+        if pending_count >= 2 and pending != last_focus:
+            old = last_focus
+            last_focus = pending
+            log(f"focus {old} -> {last_focus}")
+            if not last_ext:
+                if last_focus is not None:
+                    set_visible(True)
+                else:
+                    set_visible(False)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit(0)

@@ -1,0 +1,2 @@
+# Xiaomi Pad 7 Pro (muyu) Novatek NT36532 touchscreen fingertip parallax offset
+ACTION=="add|change", SUBSYSTEM=="input", ATTRS{name}=="Novatek NT36532 Touchscreen", ENV{LIBINPUT_CALIBRATION_MATRIX}="1 0 0 0 1 -0.010"

@@ -260,47 +260,73 @@ def patch_system_lock(text: str) -> str | None:
 
 
 def patch_system_sleep_lock(text: str) -> str | None:
-    if "muyu-missing-pam-passwordless" in text:
+    if "muyu-missing-pam-dpms-off" in text:
         return None
+
+    if "    missing-pam) sync_clamshell; exit 0 ;; # muyu-missing-pam-passwordless" in text:
+        return replace_once(
+            text,
+            "    missing-pam) sync_clamshell; exit 0 ;; # muyu-missing-pam-passwordless",
+            "    missing-pam) omarchy-brightness-display off >/dev/null 2>&1 || true; sync_clamshell; exit 0 ;; # muyu-missing-pam-dpms-off",
+            "omarchy-system-sleep-lock:upgrade-dpms-off",
+        )
 
     text = replace_once(
         text,
         "    missing-pam) report_unsecured \"no lock screen is configured\" \"$(omarchy-i18n lock.unlockedNoLockScreen)\" ;;",
-        "    missing-pam) sync_clamshell; exit 0 ;; # muyu-missing-pam-passwordless",
+        "    missing-pam) omarchy-brightness-display off >/dev/null 2>&1 || true; sync_clamshell; exit 0 ;; # muyu-missing-pam-dpms-off",
         "omarchy-system-sleep-lock:missing-pam",
     )
     return text
 
 
 def patch_idle_service_qml(text: str) -> str | None:
-    if "dpmsWakePending" in text:
-        return None
+    changed = False
+    if "dpmsWakePending" not in text:
+        text = replace_once(
+            text,
+            "  property bool idledThisCycle: false\n  property bool screensaverStartedThisCycle: false",
+            "  property bool idledThisCycle: false\n  property bool screensaverStartedThisCycle: false\n  property bool dpmsWakePending: false",
+            "idle/Service.qml:prop",
+        )
+        text = replace_once(
+            text,
+            "    root.idledThisCycle = false\n    root.screensaverStartedThisCycle = false\n    runProcess(lockProcess, \"lock\", \"omarchy-system-lock\")",
+            "    root.idledThisCycle = false\n    root.screensaverStartedThisCycle = false\n    root.dpmsWakePending = true\n    runProcess(lockProcess, \"lock\", \"omarchy-system-lock\")",
+            "idle/Service.qml:lockSystem",
+        )
+        text = replace_once(
+            text,
+            "    if (root.idledThisCycle) runProcess(wakeProcess, \"wake\", \"omarchy-system-wake\")\n\n    root.idledThisCycle = false",
+            "    if (root.idledThisCycle || root.dpmsWakePending) runProcess(wakeProcess, \"wake\", \"omarchy-system-wake\")\n    root.dpmsWakePending = false\n\n    root.idledThisCycle = false",
+            "idle/Service.qml:cancelIdleCycle",
+        )
+        text = replace_once(
+            text,
+            "  function handleActiveSignal() {\n    if (!root.idledThisCycle) return",
+            "  function handleActiveSignal() {\n    if (!root.idledThisCycle) {\n      if (root.dpmsWakePending) {\n        root.dpmsWakePending = false\n        runProcess(wakeProcess, \"wake\", \"omarchy-system-wake\")\n      }\n      return\n    }",
+            "idle/Service.qml:handleActiveSignal",
+        )
+        changed = True
 
-    text = replace_once(
-        text,
-        "  property bool idledThisCycle: false\n  property bool screensaverStartedThisCycle: false",
-        "  property bool idledThisCycle: false\n  property bool screensaverStartedThisCycle: false\n  property bool dpmsWakePending: false",
-        "idle/Service.qml:prop",
-    )
-    text = replace_once(
-        text,
-        "    root.idledThisCycle = false\n    root.screensaverStartedThisCycle = false\n    runProcess(lockProcess, \"lock\", \"omarchy-system-lock\")",
-        "    root.idledThisCycle = false\n    root.screensaverStartedThisCycle = false\n    root.dpmsWakePending = true\n    runProcess(lockProcess, \"lock\", \"omarchy-system-lock\")",
-        "idle/Service.qml:lockSystem",
-    )
-    text = replace_once(
-        text,
-        "    if (root.idledThisCycle) runProcess(wakeProcess, \"wake\", \"omarchy-system-wake\")\n\n    root.idledThisCycle = false",
-        "    if (root.idledThisCycle || root.dpmsWakePending) runProcess(wakeProcess, \"wake\", \"omarchy-system-wake\")\n    root.dpmsWakePending = false\n\n    root.idledThisCycle = false",
-        "idle/Service.qml:cancelIdleCycle",
-    )
-    text = replace_once(
-        text,
-        "  function handleActiveSignal() {\n    if (!root.idledThisCycle) return",
-        "  function handleActiveSignal() {\n    if (!root.idledThisCycle) {\n      if (root.dpmsWakePending) {\n        root.dpmsWakePending = false\n        runProcess(wakeProcess, \"wake\", \"omarchy-system-wake\")\n      }\n      return\n    }",
-        "idle/Service.qml:handleActiveSignal",
-    )
-    return text
+    if "function rearm(): string" not in text:
+        text = replace_once(
+            text,
+            "    function toggle(): string {\n      return root.setIdleEnabled(root.stayAwake)\n    }\n  }",
+            "    function toggle(): string {\n      return root.setIdleEnabled(root.stayAwake)\n    }\n\n"
+            "    function rearm(): string {\n"
+            "      if (idleMonitor.isIdle && !root.idledThisCycle) {\n"
+            "        root.dpmsWakePending = false\n"
+            "        idleMonitorRearmTimer.restart()\n"
+            "        return \"rearmed\"\n"
+            "      }\n"
+            "      return \"noop\"\n"
+            "    }\n  }",
+            "idle/Service.qml:rearm",
+        )
+        changed = True
+
+    return text if changed else None
 
 
 TARGETS = [

@@ -1,0 +1,417 @@
+#!/usr/bin/python3 -I
+"""Xiaomi Pad 7 Pro (muyu) idle DPMS power-saver & battery auto-suspend guard.
+
+Responsibilities:
+1) Clamp CPU/GPU to power-saver while display DPMS is off, and restore the
+   user's prior power profile + full Adreno 735 frequency as soon as DPMS wakes.
+2) Wake display & rearm Omarchy IdleMonitor when external charger/USB power is
+   newly plugged in (0 -> 1) during idle DPMS-off standby.
+3) Rearm Omarchy IdleMonitor if the screen was lit programmatically while
+   Wayland IdleMonitor remained stuck in `idle=true, inIdleCycle=false`
+   (preventing overnight lit-screen battery drain).
+4) Automatically enter `systemctl suspend` when DPMS has remained continuously
+   off while completely unplugged on battery (30s after unplugging from
+   Charging Standby, or 300s after natural 300s idle DPMS-off = 10 min total
+   unplugged idle), unless Stay-Awake is enabled or the dark-resume circuit
+   breaker is in its 15-minute cooldown.
+5) Cleanly power off if battery drops to <=3% while discharging unplugged.
+"""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import pwd
+import socket
+import subprocess
+import syslog
+import time
+
+POLL_SEC = 5.0
+CHARGING_UNPLUG_SUSPEND_SEC = 30
+IDLE_DPMS_OFF_SUSPEND_SEC = 300
+STUCK_IDLE_REARM_SEC = 45
+BREAKER_COOLDOWN_SEC = 900
+CRITICAL_BATTERY_PCT = 3
+
+GPU_MAX_NODE = Path("/sys/class/devfreq/3d00000.gpu/max_freq")
+USB_ONLINE_NODE = Path("/sys/class/power_supply/qcom-battmgr-usb/online")
+WLS_ONLINE_NODE = Path("/sys/class/power_supply/qcom-battmgr-wls/online")
+BAT_CAP_NODE = Path("/sys/class/power_supply/qcom-battmgr-bat/capacity")
+UDC_STATE_NODE = Path("/sys/class/udc/a600000.usb/state")
+
+DARK_FLAG = Path("/run/muyu-in-dark-resume")
+CHARGING_STANDBY_FLAG = Path("/run/muyu-charging-standby")
+BREAKER_FLAG = Path("/run/muyu-dark-breaker")
+SAVED_PROFILE_FILE = Path("/run/muyu-clamped-power-profile")
+FORCE_DEEP_FLAG = Path("/run/muyu-test-force-deep-suspend")
+
+INPUT_IRQ_TOKENS = (
+    "spi0.0",
+    "pmic_pwrkey",
+    "pmic_resin",
+    "Volume Up",
+    "Lid Hall",
+    "Table Hall",
+    "nanosic_wn8030_irq",
+)
+
+
+def log(msg: str) -> None:
+    syslog.syslog(syslog.LOG_INFO, msg)
+
+
+def read_int(path: Path, default: int = 0) -> int:
+    try:
+        return int(path.read_text(encoding="utf-8").strip())
+    except Exception:
+        return default
+
+
+def read_boottime_sec() -> int:
+    try:
+        return int(float(Path("/proc/uptime").read_text(encoding="utf-8").split()[0]))
+    except Exception:
+        return 0
+
+
+def external_power_online() -> bool:
+    if FORCE_DEEP_FLAG.exists():
+        return False
+    return read_int(USB_ONLINE_NODE, 0) == 1 or read_int(WLS_ONLINE_NODE, 0) == 1
+
+
+def udc_attached() -> bool:
+    if FORCE_DEEP_FLAG.exists():
+        return False
+    try:
+        return UDC_STATE_NODE.read_text(encoding="utf-8").strip() != "not attached"
+    except Exception:
+        return False
+
+
+def preparing_for_sleep() -> bool:
+    if DARK_FLAG.exists():
+        return True
+    try:
+        res = subprocess.run(
+            [
+                "/usr/bin/busctl",
+                "get-property",
+                "org.freedesktop.login1",
+                "/org/freedesktop/login1",
+                "org.freedesktop.login1.Manager",
+                "PreparingForSleep",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=1.5,
+            check=False,
+        )
+        return "true" in res.stdout
+    except Exception:
+        return False
+
+
+def sum_input_irqs() -> int:
+    total = 0
+    try:
+        for line in Path("/proc/interrupts").read_text(encoding="utf-8").splitlines():
+            stripped = line.rstrip()
+            if not any(stripped.endswith(tok) for tok in INPUT_IRQ_TOKENS):
+                continue
+            parts = stripped.split()
+            for col in parts[1:]:
+                if col.isdigit():
+                    total += int(col)
+                else:
+                    break
+    except Exception:
+        pass
+    return total
+
+
+def find_hypr_sessions() -> list[tuple[str, int, int, str, str, str]]:
+    sessions: list[tuple[str, int, int, str, str, str]] = []
+    run_user = Path("/run/user")
+    if not run_user.is_dir():
+        return sessions
+    for rdir in sorted(run_user.iterdir()):
+        hypr_dir = rdir / "hypr"
+        if not hypr_dir.is_dir() or not rdir.name.isdigit():
+            continue
+        try:
+            pw = pwd.getpwuid(int(rdir.name))
+        except KeyError:
+            continue
+        sigs = sorted(p.name for p in hypr_dir.iterdir() if p.is_dir())
+        if not sigs:
+            continue
+        sessions.append((pw.pw_name, pw.pw_uid, pw.pw_gid, pw.pw_dir, str(rdir), sigs[0]))
+    return sessions
+
+
+def run_in_session(
+    session: tuple[str, int, int, str, str, str], cmd: list[str], timeout: float = 2.0
+) -> str:
+    user, uid, gid, home, rdir, sig = session
+    full_cmd = [
+        "/usr/bin/setpriv",
+        f"--reuid={uid}",
+        f"--regid={gid}",
+        "--init-groups",
+        "/usr/bin/env",
+        f"USER={user}",
+        f"LOGNAME={user}",
+        f"HOME={home}",
+        f"XDG_RUNTIME_DIR={rdir}",
+        f"DBUS_SESSION_BUS_ADDRESS=unix:path={rdir}/bus",
+        f"HYPRLAND_INSTANCE_SIGNATURE={sig}",
+        "OMARCHY_PATH=/usr/share/omarchy",
+        *cmd,
+    ]
+    try:
+        res = subprocess.run(
+            full_cmd,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+        return res.stdout.strip() if res.returncode == 0 else ""
+    except Exception:
+        return ""
+
+
+def query_hypr_monitors(rdir: str, sig: str, timeout: float = 1.5) -> list[dict] | None:
+    sock_path = Path(rdir) / "hypr" / sig / ".socket.sock"
+    if not sock_path.is_socket():
+        return None
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(timeout)
+            sock.connect(str(sock_path))
+            sock.sendall(b"j/monitors")
+            chunks: list[bytes] = []
+            while True:
+                buf = sock.recv(65536)
+                if not buf:
+                    break
+                chunks.append(buf)
+        data = json.loads(b"".join(chunks).decode("utf-8"))
+        return data if isinstance(data, list) else None
+    except Exception:
+        return None
+
+
+def query_dpms_state(sessions: list[tuple[str, int, int, str, str, str]]) -> bool | None:
+    if not sessions:
+        return None
+    any_monitor = False
+    for _, _, _, _, rdir, sig in sessions:
+        monitors = query_hypr_monitors(rdir, sig)
+        if not monitors:
+            continue
+        active = [m for m in monitors if not m.get("disabled", False)]
+        if active:
+            any_monitor = True
+            if any(bool(m.get("dpmsStatus", False)) for m in active):
+                return True
+    return False if any_monitor else None
+
+
+def clamp_power_saver(clamped: bool) -> bool:
+    if not clamped:
+        if not SAVED_PROFILE_FILE.exists() and Path("/usr/bin/powerprofilesctl").is_file():
+            try:
+                res = subprocess.run(
+                    ["/usr/bin/powerprofilesctl", "get"],
+                    capture_output=True,
+                    text=True,
+                    timeout=2.0,
+                    check=False,
+                )
+                cur = res.stdout.strip()
+                if res.returncode == 0 and cur:
+                    SAVED_PROFILE_FILE.write_text(f"{cur}\n", encoding="utf-8")
+            except Exception:
+                pass
+        if Path("/usr/bin/powerprofilesctl").is_file():
+            subprocess.run(
+                ["/usr/bin/powerprofilesctl", "set", "power-saver"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=2.0,
+                check=False,
+            )
+    if GPU_MAX_NODE.exists():
+        try:
+            if read_int(GPU_MAX_NODE, 0) > 500000000:
+                GPU_MAX_NODE.write_text("500000000\n", encoding="utf-8")
+        except Exception:
+            pass
+    return True
+
+
+def restore_power_profile(ext_pwr: bool) -> bool:
+    if GPU_MAX_NODE.exists():
+        try:
+            if read_int(GPU_MAX_NODE, 0) < 1000000000:
+                GPU_MAX_NODE.write_text("1000000000\n", encoding="utf-8")
+        except Exception:
+            pass
+    if SAVED_PROFILE_FILE.exists():
+        try:
+            prev = SAVED_PROFILE_FILE.read_text(encoding="utf-8").strip()
+        except Exception:
+            prev = ""
+        SAVED_PROFILE_FILE.unlink(missing_ok=True)
+        if prev == "performance" and not ext_pwr:
+            prev = "balanced"
+        if prev and Path("/usr/bin/powerprofilesctl").is_file():
+            subprocess.run(
+                ["/usr/bin/powerprofilesctl", "set", prev],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=2.0,
+                check=False,
+            )
+    return False
+
+
+def stay_awake_active(sessions: list[tuple[str, int, int, str, str, str]]) -> bool:
+    for _, _, _, home, _, _ in sessions:
+        if (Path(home) / ".local/state/omarchy/indicators/stay-awake").exists():
+            return True
+    return False
+
+
+def breaker_in_cooldown() -> bool:
+    if not BREAKER_FLAG.exists():
+        return False
+    tripped_at = read_int(BREAKER_FLAG, 0)
+    now_b = read_boottime_sec()
+    if tripped_at > 0 and 0 <= (now_b - tripped_at) < BREAKER_COOLDOWN_SEC:
+        return True
+    BREAKER_FLAG.unlink(missing_ok=True)
+    return False
+
+
+def main() -> int:
+    syslog.openlog("muyu-power-guard", syslog.LOG_PID, syslog.LOG_DAEMON)
+    log("started DPMS power-saver & battery auto-suspend guard")
+
+    prev_ext_power = external_power_online()
+    prev_irqs = sum_input_irqs()
+    last_input_btime = read_boottime_sec()
+    last_idle_check_btime = 0
+    last_rearm_btime = 0
+    unplugged_dpms_off_since: int | None = None
+    clamped = SAVED_PROFILE_FILE.exists()
+
+    while True:
+        time.sleep(POLL_SEC)
+        now_b = read_boottime_sec()
+        ext_pwr = external_power_online()
+        udc_on = udc_attached()
+
+        curr_irqs = sum_input_irqs()
+        if curr_irqs != prev_irqs:
+            prev_irqs = curr_irqs
+            last_input_btime = now_b
+
+        # Critical battery emergency clean poweroff when unplugged.
+        cap = read_int(BAT_CAP_NODE, 50)
+        if not ext_pwr and 0 < cap <= CRITICAL_BATTERY_PCT:
+            log(f"critical battery ({cap}%) while discharging; powering off cleanly")
+            subprocess.run(["/usr/bin/systemctl", "poweroff"], check=False)
+            time.sleep(15.0)
+            continue
+
+        if preparing_for_sleep():
+            prev_ext_power = ext_pwr
+            unplugged_dpms_off_since = None
+            continue
+
+        sessions = find_hypr_sessions()
+        dpms_on = query_dpms_state(sessions)
+        if dpms_on is None:
+            prev_ext_power = ext_pwr
+            continue
+
+        # Newly attached charger/USB power during DPMS-off standby wakes display.
+        if not dpms_on and (not prev_ext_power and ext_pwr):
+            log("external power newly attached during DPMS-off; waking display")
+            CHARGING_STANDBY_FLAG.unlink(missing_ok=True)
+            clamped = restore_power_profile(ext_pwr)
+            for sess in sessions:
+                run_in_session(sess, ["/usr/bin/omarchy-system-wake"], timeout=3.0)
+                run_in_session(sess, ["/usr/bin/omarchy-shell", "-q", "idle", "rearm"], timeout=2.0)
+            prev_ext_power = ext_pwr
+            unplugged_dpms_off_since = None
+            continue
+
+        prev_ext_power = ext_pwr
+
+        if dpms_on:
+            unplugged_dpms_off_since = None
+            if CHARGING_STANDBY_FLAG.exists():
+                CHARGING_STANDBY_FLAG.unlink(missing_ok=True)
+                log("display woke from charging standby; restoring normal power profile")
+            if clamped or SAVED_PROFILE_FILE.exists():
+                clamped = restore_power_profile(ext_pwr)
+
+            # Watchdog for stuck Wayland IdleMonitor (lit screen while idle=true & inIdleCycle=false).
+            if (
+                (now_b - last_input_btime) >= STUCK_IDLE_REARM_SEC
+                and (now_b - last_idle_check_btime) >= STUCK_IDLE_REARM_SEC
+                and (now_b - last_rearm_btime) >= STUCK_IDLE_REARM_SEC
+            ):
+                last_idle_check_btime = now_b
+                for sess in sessions:
+                    raw = run_in_session(sess, ["/usr/bin/omarchy-shell", "idle", "status"], timeout=2.0)
+                    if not raw:
+                        continue
+                    try:
+                        st = json.loads(raw)
+                    except Exception:
+                        continue
+                    if (
+                        st.get("enabled") is True
+                        and st.get("stayAwake") is False
+                        and not st.get("appInhibitors")
+                        and st.get("idle") is True
+                        and st.get("inIdleCycle") is False
+                    ):
+                        reply = run_in_session(sess, ["/usr/bin/omarchy-shell", "idle", "rearm"], timeout=2.0)
+                        last_rearm_btime = now_b
+                        log(f"rearmed stuck idle monitor while display was lit (reply={reply or 'ok'})")
+            continue
+
+        # dpms_on is False: keep CPU/GPU clamped in power-saver.
+        clamped = clamp_power_saver(clamped)
+
+        if ext_pwr or udc_on or stay_awake_active(sessions) or breaker_in_cooldown():
+            unplugged_dpms_off_since = None
+            continue
+
+        if unplugged_dpms_off_since is None:
+            unplugged_dpms_off_since = now_b
+            continue
+
+        threshold = CHARGING_UNPLUG_SUSPEND_SEC if CHARGING_STANDBY_FLAG.exists() else IDLE_DPMS_OFF_SUSPEND_SEC
+        elapsed = now_b - unplugged_dpms_off_since
+        if elapsed >= threshold:
+            from_charging = CHARGING_STANDBY_FLAG.exists()
+            CHARGING_STANDBY_FLAG.unlink(missing_ok=True)
+            unplugged_dpms_off_since = None
+            log(
+                f"auto-suspend: DPMS off unplugged for {elapsed}s "
+                f"(from_charging_standby={from_charging}); entering deep suspend"
+            )
+            subprocess.run(["/usr/bin/systemctl", "suspend"], check=False)
+
+
+if __name__ == "__main__":
+    os.umask(0o022)
+    raise SystemExit(main())

@@ -1,5 +1,5 @@
 [Unit]
-Description=Unbind WCN7850 Bluetooth UART (888000.serial) across suspend
+Description=Xiaomi Pad 7 Pro (muyu) Bluetooth UART, Charging Standby & Dark-Resume Suspend Guard
 Before=sleep.target
 StopWhenUnneeded=yes
 

@@ -26,6 +26,20 @@ git -C work/omarchy diff --stat
 
 通过自己的 Omarchy 包构建流程部署这些改动，或使用下节的 Pacman 事务后钩子在升级后自动重打。系统安装位置通常在 `/usr/share/omarchy/`。Omarchy 4.6.3 已在上游合入 `02-appgrid-touch.patch`（`AppGrid.qml` 改用 `DragHandler` 与 `TapHandler`），但 `Bar.qml`、`DockWindow.qml` 与 `workspace-modes.lua` 仍需补丁。回退时恢复同版本原文件，重新加载桌面。
 
+## 触控视差微调
+
+手指倾斜触控时点击落点可能略偏下，可按需安装 [Novatek NT36532 校准规则](../configs/udev/rules.d/99-muyu-touch-offset.rules)（设置 `LIBINPUT_CALIBRATION_MATRIX="1 0 0 0 1 -0.010"`）：
+
+```bash
+sudo install -D -m 0644 -o root -g root \
+  configs/udev/rules.d/99-muyu-touch-offset.rules \
+  /etc/udev/rules.d/99-muyu-touch-offset.rules
+sudo udevadm control --reload
+sudo udevadm trigger --action=change --subsystem-match=input
+```
+
+若无需偏移校准，删除 `/etc/udev/rules.d/99-muyu-touch-offset.rules` 并重新执行 `udevadm control --reload && udevadm trigger --action=change --subsystem-match=input` 即可。
+
 ## 升级后自动重打桌面与闲置补丁
 
 直接用 `omarchy-update` 或 `pacman -Syu` 升级 `omarchy`、`omarchy-settings` 后，`/usr/share/omarchy/` 与 `/usr/bin/omarchy-system-*` 会被新包还原。[结构化幂等脚本](../scripts/apply_patches.py)按代码锚点而非固定行号检查并修补 6 个目标（`Bar.qml`、`DockWindow.qml`、`workspace-modes.lua`、`omarchy-system-lock`、`omarchy-system-sleep-lock`、`idle/Service.qml`），配合 [Pacman 钩子](../configs/pacman.d/hooks/85-muyu-omarchy-patches.hook) 和[包装脚本](../scripts/muyu-omarchy-patch) 在每次包安装或升级后、官方 `90-omarchy-hyprland-reload-resume.hook` 重载前自动执行：
@@ -72,7 +86,44 @@ install -Dm755 scripts/muyu-wvkbd-toggle "$HOME/.local/bin/muyu-wvkbd-toggle"
 "$HOME/.local/bin/muyu-wvkbd-toggle"
 ```
 
-横屏布局有数字行和独立的 **中/英** 键。后者模拟完整的左 Shift 轻点，原来的 ⇧ 仍用于输入大写。先在 Fcitx5 添加英文键盘和拼音，再把 [Fcitx5 片段](../desktop/fcitx5-muyu.conf) 的两个设置合并到用户配置，避免覆盖其他输入法和快捷键。重新加载 Fcitx5 后，默认英文，点中英键可切换并选择拼音候选。
+横屏布局有数字行和独立的 **中/英** 键。后者模拟完整的左 Shift 轻点，原来的 ⇧ 仍用于输入大写。[切换脚本](../scripts/muyu-wvkbd-toggle)通过 `flock` 串行化并发请求，避免顶栏按钮、手势和自动弹收服务同时触发时状态反转。先在 Fcitx5 添加英文键盘和拼音，再把 [Fcitx5 片段](../desktop/fcitx5-muyu.conf) 的两个设置合并到用户配置，避免覆盖其他输入法和快捷键。重新加载 Fcitx5 后，默认英文，点中英键可切换并选择拼音候选。
+
+## 焦点自动弹收键盘与弹窗避让
+
+Wayland 合成器只允许单一 `zwp_input_method_v2` 客户端，`wvkbd` 自带的 `--auto` 无法与 Fcitx5 同时启用。[自动弹收守护脚本](../scripts/muyu-osk-auto)与[用户级服务](../desktop/systemd/muyu-osk-auto.service)改为轮询 Fcitx5 的焦点输入上下文（`org.fcitx.Fcitx5`），在输入框获得或失去焦点时自动调用 `muyu-wvkbd-toggle` 显示或隐藏屏幕键盘，同时保留 Fcitx5 拼音候选；当检测到接入具备完整字母键的实体键盘时自动收起并暂停弹出，且不会覆盖手动开关操作。
+
+此外，Omarchy 默认的命令菜单（`omarchy.menu`）和提权弹窗（`omarchy.polkit`）使用 `ExclusionMode.Ignore` 与全屏键盘焦点独占，打开后会遮挡屏幕键盘或拦截触摸点击。本地克隆插件 [`muyu.menu`](../desktop/plugins/muyu.menu) 与 [`muyu.polkit`](../desktop/plugins/muyu.polkit) 改为 `ExclusionMode.Auto` 并在映射后切为 `WlrKeyboardFocus.OnDemand`，让弹窗自动避让底部虚拟键盘且保持按键可点。
+
+```bash
+install -Dm755 scripts/muyu-osk-auto "$HOME/.local/bin/muyu-osk-auto"
+install -Dm644 desktop/systemd/muyu-osk-auto.service "$HOME/.config/systemd/user/muyu-osk-auto.service"
+for plugin in muyu.menu muyu.polkit; do
+    install -d "$HOME/.config/omarchy/plugins/$plugin"
+    install -m644 desktop/plugins/"$plugin"/* "$HOME/.config/omarchy/plugins/$plugin/"
+done
+systemctl --user daemon-reload
+systemctl --user enable --now muyu-osk-auto.service
+```
+
+在 `~/.config/omarchy/shell.json` 中将 `bar.layout.left` 首项的 `omarchy.menu` 替换为 `muyu.menu`，并在顶层加入 `plugins`、`disabledPlugins` 与 `cloneSourceRestores` 配置段后执行 `omarchy-restart-shell`：
+
+```json
+{
+  "plugins": [
+    { "id": "muyu.polkit" }
+  ],
+  "disabledPlugins": [
+    "omarchy.polkit",
+    "omarchy.menu"
+  ],
+  "cloneSourceRestores": [
+    "muyu.polkit",
+    "muyu.menu"
+  ]
+}
+```
+
+两个克隆插件派生自 Omarchy 4.6.3 的对应组件，许可说明见 [NOTICE](../NOTICE.md)。卸载时执行 `systemctl --user disable --now muyu-osk-auto.service`，删除两个插件目录并从 `shell.json` 恢复 `omarchy.menu` 与 `omarchy.polkit` 即可。
 
 ## 可选的手势和顶栏按钮
 

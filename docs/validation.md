@@ -1,6 +1,6 @@
 # 实机验证与复现范围
 
-2026-12-22 至 12-29，国行 Xiaomi Pad 7 Pro，型号 `24091RPADC`，SM8635，8 GiB RAM，256 GB 存储。以下结论来自这一台设备，不外推到其他内存版本。
+2026-12-22 至 12-30，国行 Xiaomi Pad 7 Pro，型号 `24091RPADC`，SM8635，8 GiB RAM，256 GB 存储。以下结论来自这一台设备，不外推到其他内存版本。
 
 ## 版本基线
 
@@ -69,7 +69,13 @@
 1. 实机将 `omarchy` 与 `omarchy-settings` 从 `4.6.1-1` 升至 `4.6.3-1` 后确认：上游 `4.6.3` 已合入 `AppGrid.qml` 触控修复，但 `Bar.qml`、`DockWindow.qml` 与 `workspace-modes.lua` 被还原为默认拖动阈值。部署[结构化幂等脚本](../scripts/apply_patches.py)、[包装脚本](../scripts/muyu-omarchy-patch)与 [Pacman 钩子](../configs/pacman.d/hooks/85-muyu-omarchy-patches.hook)后，6 个目标全部修补并生成 `/var/lib/muyu-omarchy/backups/` 版本备份；二次运行与 `--check` 返回 `changed=0 already_ok=6 warnings=0`，重载 Hyprland 与 `omarchy-shell` 后日志无新增 QML 错误。[离线单元测试](../scripts/test-omarchy-patches.py)验证了幂等性、版本备份和锚点不匹配时的原文件保护。
 2. 针对拔线 `deep` 休眠约 7 分半后自动唤醒的日志，对照 SM8635 `qcom,pdc-ranges` 与 `/proc/interrupts` 定位到 `c228000/c229000/c22a000.thermal-sensor`（PDC 26–28）降温触发唤醒，同时 `0000:00:00.0`、`mhi0` 和 `qcom-battmgr-bat` 默认开启了 `wakeup`。应用 [udev 唤醒规则](../configs/udev/rules.d/99-muyu-wakeup.rules)并触发后，实机核对上述节点 `power/wakeup` 均为 `disabled`，电源键、RTC、`gpio-keys` 和 USB 供电保持 `enabled`。
 3. 针对第二次挂起出现的 `888000.serial`（`qcom_geni_serial`）`irq 171: nobody cared` 导致 `hci0` 失效问题，启用 [`muyu-bt-sleep.service`](../configs/systemd/system/muyu-bt-sleep.service)，实机执行 `pre` 解绑与 `post` 重绑后控制器重新加载蓝牙固件并恢复在线。
-4. 针对未配置 PAM 密码锁屏时 300 秒闲置杀掉屏保退回亮屏桌面的问题，实机验证 `omarchy-system-lock` 将 DSI-1 `dpmsStatus` 从 `true` 切为 `false`，`omarchy-system-wake` 恢复为 `true`，`omarchy-system-sleep-lock` 返回 `0`，系统与用户级 `systemctl --failed` 均为 0。详见[休眠与熄屏](sleep.md)。拔线状态下的长时间深睡留置耗电仍待单独复测。
+4. 针对未配置 PAM 密码锁屏时 300 秒闲置杀掉屏保退回亮屏桌面的问题，实机验证 `omarchy-system-lock` 将 DSI-1 `dpmsStatus` 从 `true` 切为 `false`，`omarchy-system-wake` 恢复为 `true`，`omarchy-system-sleep-lock` 返回 `0`，系统与用户级 `systemctl --failed` 均为 0。详见[休眠与熄屏](sleep.md)。
+
+## 12 月 30 日的插电待机、暗唤醒防丢键与屏幕键盘联动验证
+
+1. **插电息屏待机（Charging Standby）**：针对外部 USB 供电在线时 ADSP `PMIC_GLINK` 每 4～8 秒经 `IRQF_NO_SUSPEND` 的 `glink-smem` 唤醒内核并引发 `1d84000.ufshc` `hibern8_exit` 重置风暴的问题，部署更新后的 [`muyu-bt-sleep`](../scripts/muyu-bt-sleep)、[`20-muyu-suspend.conf`](../configs/systemd/system/systemd-suspend.service.d/20-muyu-suspend.conf)、[`10-muyu-wait-logind.conf`](../configs/systemd/user/omarchy-sleep-lock.service.d/10-muyu-wait-logind.conf) 与 [`muyu-power-guard`](../scripts/muyu-power-guard)。实机插着 USB 线点选休眠并连续静置 **59 分 20 秒**：双路背光保持 `bl_power=4`、内核 `PM: suspend entry` 为 0 次、0 条 UFS 重置或 `Failed to inhibit` 报错，5V 慢充下电量由 33% 升至 37%；短按一次电源键后 **0.33 秒**点亮屏幕并唤醒 NT36532 触控，自动恢复原性能档与 GPU `1 GHz`。
+2. **暗唤醒重睡、快醒熔断与零日志噪音轮询**：实机模拟电池模式下连续后台唤醒与 3 次 `<45s` 快速后台唤醒：单次暗唤醒期间双路背光保持 `bl_power=4` 并自动重入 `PM: suspend entry (deep)`；连续 3 次快醒后触发熔断停在黑屏 `power-saver` 待机并恢复蓝牙 `hci0`；`muyu-power-guard` 改用 Hyprland UNIX 套接字直连查询 `dpmsStatus` 并以 `setpriv` 替代 `runuser` 后，后台轮询期间系统日志新增会话记录为 **0 条**；`omarchy-shell idle rearm` IPC 与 [4 项离线补丁单元测试](../scripts/test-omarchy-patches.py)均通过。
+3. **屏幕键盘焦点联动与弹窗避让**：实机启用 [`muyu-osk-auto`](../scripts/muyu-osk-auto)、[触控视差校准规则](../configs/udev/rules.d/99-muyu-touch-offset.rules)及克隆插件 [`muyu.menu`](../desktop/plugins/muyu.menu)、[`muyu.polkit`](../desktop/plugins/muyu.polkit) 后，输入框获焦自动弹出 `wvkbd-mobintl`、失焦或接入实体键盘自动收起，打开命令菜单和 Polkit 授权框时虚拟键盘不被遮挡且可正常触控输入。纯电池拔线状态下的多小时深睡耗电仍在继续实测。
 
 ## 本次公开版离线测试
 

@@ -1,6 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 
+mkdir -p "$HOME/.local/state"
+exec 9>"$HOME/.local/state/muyu-wvkbd.lock"
+flock 9
+
 # Toggle the wvkbd on-screen keyboard. First press starts it; later presses
 # send SIGRTMIN, which wvkbd uses to show/hide itself without losing its state.
 # The keyboard runs on the top layer so the bottom-edge gesture overlay stays
@@ -76,7 +80,7 @@ if pgrep -x "$NAME" >/dev/null 2>&1; then
   fi
 else
   nohup "$BIN" --wayland-layer top -L "$HEIGHT" --fn "Sans 20" \
-    > "$HOME/.local/state/muyu-wvkbd.log" 2>&1 &
+    > "$HOME/.local/state/muyu-wvkbd.log" 2>&1 9>&- &
   wait_for_visibility 1
   write_state 1
 fi

@@ -170,6 +170,14 @@ IDLE_SERVICE_SAMPLE = """QtObject {
   function handleActiveSignal() {
     if (!root.idledThisCycle) return
   }
+
+  ShellIpc {
+    target: "idle"
+
+    function toggle(): string {
+      return root.setIdleEnabled(root.stayAwake)
+    }
+  }
 }
 """.replace('wake\\", \\"omarchy-system-wake', 'wake", "omarchy-system-wake')
 
@@ -192,6 +200,30 @@ class ApplyPatchesTest(unittest.TestCase):
                 assert patched is not None
                 self.assertNotEqual(patched, sample)
                 self.assertIsNone(fn(patched))
+
+    def test_incremental_upgrades_from_earlier_patch_revisions(self) -> None:
+        old_sleep_lock = """#!/bin/bash
+case "$reply" in
+    ok) exit 0 ;;
+    missing-pam) sync_clamshell; exit 0 ;; # muyu-missing-pam-passwordless
+esac
+"""
+        upgraded_lock = MOD.patch_system_sleep_lock(old_sleep_lock)
+        self.assertIsNotNone(upgraded_lock)
+        assert upgraded_lock is not None
+        self.assertIn("muyu-missing-pam-dpms-off", upgraded_lock)
+        self.assertIsNone(MOD.patch_system_sleep_lock(upgraded_lock))
+
+        # Round 1 Service.qml had dpmsWakePending without rearm().
+        round1_idle = IDLE_SERVICE_SAMPLE.replace(
+            "  property bool screensaverStartedThisCycle: false",
+            "  property bool screensaverStartedThisCycle: false\n  property bool dpmsWakePending: false",
+        )
+        upgraded_idle = MOD.patch_idle_service_qml(round1_idle)
+        self.assertIsNotNone(upgraded_idle)
+        assert upgraded_idle is not None
+        self.assertIn("function rearm(): string", upgraded_idle)
+        self.assertIsNone(MOD.patch_idle_service_qml(upgraded_idle))
 
     def test_main_check_apply_backup_and_recheck(self) -> None:
         with tempfile.TemporaryDirectory(prefix="muyu-patch-test-") as tmp:
